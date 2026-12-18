@@ -1,0 +1,39 @@
+# Secrets et configuration locale (clé Mammouth, chemin du SDK)
+local.properties
+*.keystore
+*.jks
+.env
+
+# Gradle / build
+.gradle/
+build/
+.kotlin/
+captures/
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Claude Code : réglages personnels
+.claude/settings.local.json
+
+# Système
+.DS_Store
+
+
+.claude/
+CLAUDE.md
+
+# Aucune forme de prompt sur GitHub (sécurité) : prompts du LLM exclus.
+# Tous les prompts de l'application vivent dans ce dossier, et nulle part ailleurs.
+core/src/main/resources/prompts/
+
+# Documentation de conception : ajoutée seulement à la fin du projet
+docs/
+
+# Données réelles (journaux, enregistrements) et modèles téléchargés
+donnees-privees/
+modeles/
