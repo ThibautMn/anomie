@@ -1,0 +1,11 @@
+{"type":"session","t":0,"heure":"2026-12-19T15:00:00+01:00","version":"scenario","infos":{"description":"Visite : un proche lui parle, la télé est allumée, elle bloque sur « chez »."}}
+{"type":"parole_debut","t":1000,"micro":"telephone"}
+{"type":"morceau","t":2700,"micro":"telephone","debut":1000,"fin":2500,"texte":"et cet après-midi tu vas où","voix":"autre","ressemblance":0.21,"volume_db":-19.5,"moteur":"vosk-small-fr-0.22"}
+{"type":"parole_debut","t":3100,"micro":"telephone"}
+{"type":"morceau","t":4300,"micro":"telephone","debut":3100,"fin":4100,"texte":"et maintenant la météo","voix":"autre","ressemblance":0.12,"ressemblance_precedent":0.15,"volume_db":-41.0,"moteur":"vosk-small-fr-0.22"}
+{"type":"parole_debut","t":4400,"micro":"telephone"}
+{"type":"morceau","t":6200,"micro":"telephone","debut":4400,"fin":6000,"texte":"je vais aller chez","voix":"elle","ressemblance":0.74,"ressemblance_precedent":0.2,"volume_db":-21.0,"moteur":"vosk-small-fr-0.22","mots":[{"m":"je","d":4400,"f":4550,"c":0.9},{"m":"vais","d":4550,"f":4800,"c":0.88},{"m":"aller","d":4800,"f":5300,"c":0.8},{"m":"chez","d":5600,"f":6000,"c":0.61}]}
+{"type":"parole_debut","t":6600,"micro":"telephone"}
+{"type":"morceau","t":7700,"micro":"telephone","debut":6600,"fin":7500,"texte":"des nuages sur la bretagne","voix":"autre","ressemblance":0.1,"ressemblance_precedent":0.1,"volume_db":-40.5,"moteur":"vosk-small-fr-0.22"}
+{"type":"parole_debut","t":11500,"micro":"telephone"}
+{"type":"morceau","t":12400,"micro":"telephone","debut":11500,"fin":12200,"texte":"chez Marie","voix":"elle","ressemblance":0.69,"ressemblance_precedent":0.18,"volume_db":-22.0,"moteur":"vosk-small-fr-0.22"}
