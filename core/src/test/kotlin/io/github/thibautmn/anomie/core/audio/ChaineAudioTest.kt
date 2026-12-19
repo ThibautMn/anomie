@@ -86,3 +86,20 @@ class ChaineAudioTest {
         assertEquals(1, detecteur.reinitialisations)
     }
 }
+
+class FormatWavTest {
+    @Test
+    fun `un WAV ecrit se relit a l'identique`() {
+        val e = ShortArray(1600) { (it * 37 % 2000 - 1000).toShort() }
+        val relu = FormatWav.decoder(FormatWav.encoder(e))
+        kotlin.test.assertContentEquals(e, relu)
+    }
+
+    @Test
+    fun `un WAV a 32 kHz est ramene a 16 kHz`() {
+        val e = ShortArray(3200) { 1000 }
+        val relu = FormatWav.decoder(FormatWav.encoder(e, frequence = 32_000))
+        kotlin.test.assertEquals(1600, relu.size)
+        kotlin.test.assertTrue(relu.all { it.toInt() == 1000 })
+    }
+}

@@ -37,3 +37,6 @@ docs/
 # Données réelles (journaux, enregistrements) et modèles téléchargés
 donnees-privees/
 modeles/
+
+# Résultats du banc (CSV, Markdown, réponses brutes) : régénérés à chaque passage
+bench/resultats/
