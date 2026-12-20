@@ -1,5 +1,6 @@
 package io.github.thibautmn.anomie.core.prompt
 
+import io.github.thibautmn.anomie.core.blocage.Remplacement
 import io.github.thibautmn.anomie.core.prediction.ReglagesPrediction
 import io.github.thibautmn.anomie.core.voix.Voix
 import kotlinx.serialization.Serializable
@@ -49,6 +50,8 @@ data class DemandePrediction(
     /** Les phrases précédentes, de la plus ancienne à la plus récente. */
     val echanges: List<EchangeContexte>,
     val externe: ContexteExterne,
+    /** « truc » dans la phrase : le mot à trouver est celui qu'il remplace. */
+    val remplacement: Remplacement? = null,
 )
 
 enum class RoleMessage { SYSTEME, UTILISATEUR }
@@ -99,10 +102,13 @@ class ConstructeurPrompt(
         ),
     )
 
+    /** Les échanges qui peuvent entrer dans le prompt : adressés à elle, récents, non vides. */
+    fun echangesAdmis(echanges: List<EchangeContexte>): List<EchangeContexte> = echanges
+        .filter { it.poids >= reglages.seuilContexte && it.ilYaMs <= reglages.ageMaxEchangeMs && it.texte.isNotBlank() }
+        .takeLast(reglages.echangesMax)
+
     fun construire(demande: DemandePrediction): PromptConstruit {
-        val echanges = demande.echanges
-            .filter { it.poids >= reglages.seuilContexte && it.ilYaMs <= reglages.ageMaxEchangeMs && it.texte.isNotBlank() }
-            .takeLast(reglages.echangesMax)
+        val echanges = echangesAdmis(demande.echanges)
         var nEchanges = echanges.size
         var nMots = minOf(demande.externe.motsMemoire.size, reglages.motsMemoireMax)
         var nFaits = minOf(demande.externe.faits.size, reglages.faitsMax)
@@ -130,6 +136,7 @@ class ConstructeurPrompt(
             CONTEXTE,
             mapOf(
                 "phrase" to d.phrase,
+                "phrase_bloquee" to phraseBloquee(d),
                 "echanges" to liste(echanges.map { e ->
                     gabarit.remplir(
                         sectionEchange(e.voix),
@@ -143,6 +150,13 @@ class ConstructeurPrompt(
                 "jour" to (heure?.dayOfWeek?.getDisplayName(TextStyle.FULL, Locale.FRENCH) ?: ""),
             ),
         )
+    }
+
+    /** Gabarit v2 : la phrase, inachevée ou avec « truc » à remplacer (v1 : champ `phrase` seul). */
+    private fun phraseBloquee(d: DemandePrediction): String {
+        if (!gabarit.contient(PHRASE_REMPLACEMENT)) return d.phrase
+        val r = d.remplacement ?: return gabarit.remplir(PHRASE_INACHEVEE, mapOf("phrase" to d.phrase))
+        return gabarit.remplir(PHRASE_REMPLACEMENT, mapOf("phrase" to d.phrase, "avant" to r.avant, "remplacant" to r.mot, "apres" to r.apres))
     }
 
     private fun liste(lignes: List<String>): String = if (lignes.isEmpty()) gabarit.section(LISTE_VIDE) else lignes.joinToString("\n")
@@ -163,13 +177,17 @@ class ConstructeurPrompt(
         const val MOT_MEMOIRE = "mot_memoire"
         const val FAIT = "fait"
         const val LISTE_VIDE = "liste_vide"
+        const val PHRASE_INACHEVEE = "phrase_inachevee"
+        const val PHRASE_REMPLACEMENT = "phrase_remplacement"
 
         private val champsEchange = setOf("texte", "poids", "il_y_a_s")
 
-        /** Sections et champs autorisés du gabarit de prédiction. */
-        val SCHEMA: Map<String, Set<String>> = mapOf(
+        private val contexteV1 = setOf("phrase", "echanges", "proches", "memoire", "faits", "heure", "jour")
+
+        /** Sections et champs autorisés du gabarit v1 : la phrase est toujours « inachevée ». */
+        val SCHEMA_V1: Map<String, Set<String>> = mapOf(
             SYSTEME to setOf("candidats_min", "candidats_max"),
-            CONTEXTE to setOf("phrase", "echanges", "proches", "memoire", "faits", "heure", "jour"),
+            CONTEXTE to contexteV1,
             ECHANGE_ELLE to champsEchange,
             ECHANGE_AUTRE to champsEchange,
             ECHANGE_INCONNU to champsEchange,
@@ -179,10 +197,31 @@ class ConstructeurPrompt(
             LISTE_VIDE to emptySet(),
         )
 
-        val OBLIGATOIRES: Map<String, Set<String>> = mapOf(CONTEXTE to setOf("phrase"))
+        val OBLIGATOIRES_V1: Map<String, Set<String>> = mapOf(CONTEXTE to setOf("phrase"))
+
+        /**
+         * Gabarit v2 et suivants : la phrase passe par `{{phrase_bloquee}}`, rempli par l'une de
+         * deux sections, selon qu'elle s'arrête (`phrase_inachevee`) ou contient « truc »
+         * (`phrase_remplacement` : `{{phrase}}` et `{{remplacant}}`, ou `{{avant}}` et `{{apres}}`
+         * autour du mot remplacé).
+         */
+        val SCHEMA: Map<String, Set<String>> = SCHEMA_V1 + mapOf(
+            CONTEXTE to contexteV1 + "phrase_bloquee",
+            PHRASE_INACHEVEE to setOf("phrase"),
+            PHRASE_REMPLACEMENT to setOf("phrase", "avant", "remplacant", "apres"),
+        )
+
+        val OBLIGATOIRES: Map<String, Set<String>> = mapOf(
+            CONTEXTE to setOf("phrase_bloquee"),
+            PHRASE_INACHEVEE to setOf("phrase"),
+            PHRASE_REMPLACEMENT to setOf("remplacant"),
+        )
+
+        const val GABARIT_PAR_DEFAUT = "prediction_v2"
 
         /** Gabarit de prédiction, `prompts/<nom>.txt` (version numérotée : prediction_v1, prediction_v2…). */
-        fun gabaritPrediction(nom: String = "prediction_v1"): Gabarit =
-            Gabarit.lire(nom, Gabarit.texteRessource(nom), SCHEMA, OBLIGATOIRES)
+        fun gabaritPrediction(nom: String = GABARIT_PAR_DEFAUT): Gabarit =
+            if (nom == "prediction_v1") Gabarit.lire(nom, Gabarit.texteRessource(nom), SCHEMA_V1, OBLIGATOIRES_V1)
+            else Gabarit.lire(nom, Gabarit.texteRessource(nom), SCHEMA, OBLIGATOIRES)
     }
 }

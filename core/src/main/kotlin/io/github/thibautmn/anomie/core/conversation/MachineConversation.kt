@@ -19,6 +19,7 @@ import io.github.thibautmn.anomie.core.reponse.ContexteReponse
 import io.github.thibautmn.anomie.core.reponse.NatureReponse
 import io.github.thibautmn.anomie.core.reponse.ReconnaisseurReponse
 import io.github.thibautmn.anomie.core.synthese.Enonce
+import io.github.thibautmn.anomie.core.synthese.ReecritureDebut
 import io.github.thibautmn.anomie.core.texte.MotsOutils
 import io.github.thibautmn.anomie.core.texte.Normalisation
 import io.github.thibautmn.anomie.core.voix.ChronologieVoix
@@ -34,13 +35,15 @@ import java.util.EnumMap
  * journal et les tests en temps simulé donnent exactement le même résultat que l'application.
  *
  * ```
- * ÉCOUTE ── blocage (sa voix, ou mode prudent) + silence ──▶ PRÉDICTION
+ * ÉCOUTE ── blocage (sa voix, ou mode prudent) + silence + contexte suffisant ──▶ PRÉDICTION
+ *   (contexte insuffisant : blocage noté au journal, rien n'est dit)
  * PRÉDICTION ── 1er début reçu ──▶ INDICE (début du 1er candidat)
  * PRÉDICTION ── 6 s, erreur, ou elle reprend la parole ──▶ ÉCOUTE (rien n'est dit)
  * INDICE : synthèse ── fin + marge ──▶ fenêtre d'écoute
  *   mot proposé, autre mot au même début, « oui » après le mot ──▶ validé ──▶ ÉCOUTE
- *   « oui » après un début ou un sens ──▶ étape suivante tout de suite
- *   « non » ou négation ──▶ candidat suivant (regroupés par début), ou ÉCOUTE
+ *   « oui » après un début ou un sens ──▶ mot entier tout de suite (dit et affiché) ;
+ *     silence ensuite ──▶ validé
+ *   « non », négation, ou sa phrase redite ──▶ candidat suivant (regroupés par début), ou ÉCOUTE
  *   silence ──▶ étape suivante (DÉBUT → SENS → MOT), puis candidat suivant
  *   autre chose ──▶ ÉCOUTE (échec)
  * Stop, depuis n'importe quel état ──▶ ÉCOUTE (l'écoute continue)
@@ -82,6 +85,9 @@ class MachineConversation(
 
         /** Un début est arrivé pendant que quelqu'un parlait : on attend la fin du morceau. */
         var premierIndiceRetenu = false
+
+        /** « Oui » avant le mot entier de ce candidat (index) : le silence après le mot le validera. */
+        var ouiAvantMot: Pair<Int, TypeValidation>? = null
 
         fun nouveauPlan() = PlanificateurIndices(reglages.prediction.candidatsMax, reglages.indices.candidatsSansReactionMax)
     }
@@ -365,7 +371,12 @@ class MachineConversation(
     }
 
     private fun declencher(t: Long, b: BlocageEnAttente) {
-        journaliser(Evenement.Blocage(t, b.regle, b.mode, b.phrase, t - b.finTourMs))
+        val motsContexte = motsDeContexte(t, b)
+        journaliser(Evenement.Blocage(t, b.regle, b.mode, b.phrase, t - b.finTourMs, motsContexte))
+        if (motsContexte < reglages.prediction.contexteMotsMin) {
+            journaliser(Evenement.Resultat(t, IssueRecherche.ABANDON, raison = "contexte_insuffisant"))
+            return
+        }
         minuteries.remove(Minuterie.EFFACER_ECRAN)
         afficher(Ecran.Vide)
         val r = Recherche(b, t)
@@ -375,7 +386,7 @@ class MachineConversation(
     }
 
     private fun lancerRequete(t: Long, r: Recherche) {
-        val demande = DemandePrediction(r.blocage.phrase, echanges(t, r.blocage), sourceContexte.contexte(t))
+        val demande = DemandePrediction(r.blocage.phrase, echanges(t, r.blocage), sourceContexte.contexte(t), detecteur.remplacement(r.blocage.phrase))
         val prompt = constructeur.construire(demande)
         r.requete = prochaineRequete++
         r.essai++
@@ -384,7 +395,20 @@ class MachineConversation(
         r.fluxTermine = false
         r.plan = r.nouveauPlan()
         journaliser(Evenement.LlmRequete(t, r.requete, r.essai, prompt.tokensEstimes, prompt.echangesRetenus))
-        effets += Effet.AppelerLlm(r.requete, prompt.messages)
+        effets += Effet.AppelerLlm(r.requete, prompt.messages, r.essai)
+    }
+
+    /**
+     * Mots pleins différents dans sa phrase et dans les échanges que le prompt peut retenir :
+     * le contexte venu d'elle et de ses interlocuteurs (ni la mémoire, ni les proches).
+     */
+    private fun motsDeContexte(t: Long, b: BlocageEnAttente): Int {
+        val textes = listOf(b.phrase) + constructeur.echangesAdmis(echanges(t, b)).map { it.texte }
+        return textes.asSequence()
+            .flatMap { Normalisation.tokens(it) }
+            .map { Normalisation.cle(it) }
+            .filter { it.length >= 2 && it !in MotsOutils.grammaticaux && it !in reglages.blocage.motsRemplacement }
+            .toSet().size
     }
 
     /** Les tours qui précèdent la phrase bloquée, avec leur score « adressée à elle ». */
@@ -459,7 +483,7 @@ class MachineConversation(
 
     private fun donner(t: Long, r: Recherche, etape: Etape) {
         val texte = when (etape.type) {
-            TypeEtape.DEBUT -> PlanificateurIndices.normaliserDebut(etape.debut) + reglages.indices.suffixeDebut
+            TypeEtape.DEBUT -> debutPrononce(etape.debut) + reglages.indices.suffixeDebut
             TypeEtape.SENS -> etape.candidat!!.indiceSens
             TypeEtape.MOT -> etape.candidat!!.mot + reglages.indices.suffixeMot
         }
@@ -505,6 +529,14 @@ class MachineConversation(
             SousPhase.ATTENTE -> {
                 if (paroleEnCours) return
                 journaliser(Evenement.Reponse(t, NatureReponse.SILENCE, ""))
+                val e = r.etape
+                val oui = r.ouiAvantMot
+                val candidat = candidatCourant(r)
+                // Elle a dit oui au début ou au sens, puis rien contre le mot entier : validé.
+                if (e?.type == TypeEtape.MOT && oui != null && oui.first == e.index && candidat != null) {
+                    valider(t, r, candidat.mot, oui.second)
+                    return
+                }
                 avancer(t, r, r.plan.apresSilence())
             }
             SousPhase.ATTENTE_CANDIDAT -> {
@@ -543,14 +575,17 @@ class MachineConversation(
             reprendreAttente(t, r)
             return
         }
-        val reponse = reconnaisseur.reconnaitre(m.texte, ContexteReponse(candidatCourant(r), r.plan.candidatsRecus(), r.plan.debutsDonnes()))
+        val reponse = reconnaisseur.reconnaitre(
+            m.texte,
+            ContexteReponse(candidatCourant(r), r.plan.candidatsRecus(), r.plan.debutsDonnes(), r.blocage.phrase),
+        )
         journaliser(Evenement.Reponse(t, reponse.nature, m.texte, reponse.mot))
         when (reponse.nature) {
             NatureReponse.OUI -> oui(t, r, TypeValidation.OUI_DIT)
             NatureReponse.MOT_PROPOSE -> valider(t, r, reponse.mot!!, TypeValidation.COMPLETEE)
             NatureReponse.MOT_REPETE -> valider(t, r, reponse.mot!!, TypeValidation.REPETEE)
             NatureReponse.AUTRE_MOT_MEME_DEBUT -> valider(t, r, reponse.mot!!, TypeValidation.AUTRE_MOT)
-            NatureReponse.NON, NatureReponse.REJET -> avancer(t, r, r.plan.apresNon())
+            NatureReponse.NON, NatureReponse.REJET, NatureReponse.PHRASE_REPETEE -> avancer(t, r, r.plan.apresNon())
             NatureReponse.AUTRE, NatureReponse.SILENCE -> {
                 echec(t, r, "autre_sujet")
                 ecoute(t, m) // elle a peut-être commencé une autre phrase, avec un autre blocage
@@ -563,12 +598,19 @@ class MachineConversation(
         return e.candidat ?: r.plan.candidatsRecus().getOrNull(e.index)
     }
 
-    /** « Oui » après le mot entier : validé. Après un début ou un sens : étape suivante tout de suite. */
+    /**
+     * « Oui » après le mot entier : validé. Après un début ou un sens : le mot entier tout de
+     * suite, dit et affiché ; le silence qui suit le validera, « non » passera au suivant.
+     */
     private fun oui(t: Long, r: Recherche, validation: TypeValidation) {
         val e = r.etape ?: return
         val candidat = candidatCourant(r)
-        if (e.type == TypeEtape.MOT && candidat != null) valider(t, r, candidat.mot, validation)
-        else avancer(t, r, r.plan.apresOui())
+        if (e.type == TypeEtape.MOT && candidat != null) {
+            valider(t, r, candidat.mot, validation)
+            return
+        }
+        r.ouiAvantMot = e.index to validation
+        avancer(t, r, r.plan.apresOui())
     }
 
     /** Après un morceau sans effet (bruit, écho, autre voix) : la fenêtre d'écoute reprend. */
@@ -613,6 +655,11 @@ class MachineConversation(
     }
 
     // ---------------------------------------------------------------- utilitaires
+
+    private fun debutPrononce(debut: String): String {
+        val d = PlanificateurIndices.normaliserDebut(debut)
+        return if (reglages.indices.reecrireDebuts) ReecritureDebut.pourSynthese(d, reglages.indices.reecrituresDebuts) else d
+    }
 
     /** L'application ne doit jamais s'entendre elle-même. */
     private fun estEcho(m: MorceauEntendu): Boolean {

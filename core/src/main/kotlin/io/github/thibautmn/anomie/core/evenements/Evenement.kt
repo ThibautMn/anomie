@@ -40,7 +40,12 @@ sealed interface Evenement {
 
     @Serializable
     @SerialName("parole_debut")
-    data class ParoleDebut(override val t: Long, val micro: IdMicro) : Evenement
+    data class ParoleDebut(
+        override val t: Long,
+        val micro: IdMicro,
+        /** Heure donnée par la chaîne audio (horloge des trames), avant que l'application ne la redate. */
+        @SerialName("t_chaine") val tChaine: Long? = null,
+    ) : Evenement
 
     @Serializable
     @SerialName("stt_partiel")
@@ -58,9 +63,19 @@ sealed interface Evenement {
         val voix: Voix,
         val ressemblance: Float? = null,
         @SerialName("ressemblance_precedent") val ressemblancePrecedent: Float? = null,
+        /** Quand la voix est décidée sur la fenêtre du tour : ressemblance du morceau seul. */
+        @SerialName("ressemblance_morceau") val ressemblanceMorceau: Float? = null,
+        /** Durée d'audio de la fenêtre qui a décidé de la voix, quand elle dépasse le morceau. */
+        @SerialName("fenetre_ms") val fenetreMs: Long? = null,
         @SerialName("volume_db") val volumeDb: Float? = null,
         val moteur: String = "",
         val mots: List<MotReconnu> = emptyList(),
+        /**
+         * Heure de la décision de fin dans la chaîne audio (horloge des trames), avant que
+         * l'application ne la redate : `t_chaine - fin` est l'attente du détecteur de parole,
+         * `t - t_chaine` le retard de calcul et de transmission.
+         */
+        @SerialName("t_chaine") val tChaine: Long? = null,
     ) : Evenement
 
     /** Une autre application a pris le micro : on reçoit du silence (Android 10 et plus). */
@@ -105,6 +120,8 @@ sealed interface Evenement {
         val mode: ModeTri,
         val phrase: String,
         @SerialName("silence_ms") val silenceMs: Long,
+        /** Mots pleins différents dans sa phrase et les échanges récents (voir `ReglagesPrediction.contexteMotsMin`). */
+        @SerialName("mots_contexte") val motsContexte: Int? = null,
     ) : Evenement
 
     @Serializable
@@ -115,6 +132,8 @@ sealed interface Evenement {
         val essai: Int,
         @SerialName("tokens_estimes") val tokensEstimes: Int,
         val echanges: Int,
+        /** Ajouté par l'application, qui choisit le modèle (principal, ou repli au réessai). */
+        val modele: String? = null,
     ) : Evenement
 
     @Serializable
@@ -179,6 +198,18 @@ sealed interface Evenement {
         val mot: String? = null,
         val raison: String? = null,
     ) : Evenement
+
+    // --- Vie de l'application (diagnostic ; ce ne sont pas des entrées du rejeu) ---
+
+    /** Démarrage, arrêt, micro muet, reprise, préchauffages, modèles chargés… */
+    @Serializable
+    @SerialName("appli")
+    data class Appli(override val t: Long, val quoi: String, val detail: String = "") : Evenement
+
+    /** Une erreur de l'application (moteur, synthèse, LLM hors flux…), pour le diagnostic. */
+    @Serializable
+    @SerialName("erreur")
+    data class Erreur(override val t: Long, val ou: String, val message: String) : Evenement
 
     /** Quelque chose a été entendu mais volontairement ignoré (écho de la synthèse, autre voix…). */
     @Serializable

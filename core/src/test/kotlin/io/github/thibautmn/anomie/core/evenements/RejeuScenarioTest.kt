@@ -20,7 +20,7 @@ class RejeuScenarioTest {
         return CodecJsonl.decoderTout(texte).evenements
     }
 
-    private fun rejouer(reglages: Reglages = Reglages()): Rejeu.Resultat {
+    private fun rejouer(reglages: Reglages = Fixtures.REGLAGES): Rejeu.Resultat {
         val entrees = Rejeu.entreesDuJournal(journal("visite_tele"))
         return Rejeu(Fixtures.machine(reglages), LlmScripte(ReponseScriptee(Fixtures.json(MARIE, PIERRE, MARTINE)))).executer(entrees)
     }

@@ -26,7 +26,8 @@ sealed interface Decision {
 
 /**
  * Ordre des indices (§ 5 de la spécification) :
- * - pour chaque candidat : début du mot, puis indice de sens, puis mot entier ;
+ * - pour chaque candidat : début du mot, puis indice de sens, puis mot entier ; « oui »
+ *   après le début ou le sens fait passer directement au mot entier ;
  * - un seul début à la fois ; le début du premier candidat est donné dès sa réception ;
  * - les candidats qui ont un début déjà donné sautent l'étape du début, et passent avant
  *   les autres : les candidats sont ainsi regroupés par début commun ;
@@ -100,17 +101,17 @@ class PlanificateurIndices(
     }
 
     /**
-     * Elle a dit oui après un début ou un indice de sens : l'indice de sens est souvent une
-     * question (« C'est quelqu'un de la famille ? »), donc « oui » ne valide pas le mot,
-     * il fait passer tout de suite à l'étape suivante. Après le mot entier, c'est la
+     * Elle a dit oui après un début ou un indice de sens : on lui donne tout de suite le mot
+     * entier (décision du 2026-12-20 : après « voi… », oui → « voiture », sans l'indice de sens).
+     * « Oui » ne valide pas encore : l'indice de sens est souvent une question (« C'est pour
+     * conduire ? »), et le début peut être celui d'un autre mot. Après le mot entier, c'est la
      * machine qui valide.
      */
     fun apresOui(): Decision {
         sansReaction = 0
         val e = etapeCourante ?: return evaluer()
         suite = when (e.type) {
-            TypeEtape.DEBUT -> Suite.EtapeDe(e.index, TypeEtape.SENS)
-            TypeEtape.SENS -> Suite.EtapeDe(e.index, TypeEtape.MOT)
+            TypeEtape.DEBUT, TypeEtape.SENS -> Suite.EtapeDe(e.index, TypeEtape.MOT)
             TypeEtape.MOT -> {
                 traites += e.index
                 Suite.Choisir

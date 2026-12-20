@@ -2,18 +2,30 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Vibration courte à chaque appui sur un gros bouton. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Reprise après un arrêt du processus : ramener l'écran d'accueil depuis l'arrière-plan. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Écoute permanente : demande d'exemption de l'optimisation de la batterie (atelier). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- La reconnaissance d'Android (comparatif) et le moteur de synthèse doivent être visibles (Android 11+). -->
     <queries>
+        <!-- Reconnaissance d'Android (labo) et moteurs de synthèse vocale (Android 11+). -->
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- L'atelier liste les autres applications : l'application est l'écran d'accueil. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -21,21 +33,38 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/aucune_sauvegarde"
-        android:label="Anomie labo"
+        android:label="Anomie"
         android:supportsRtl="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
+        <!-- Écran d'accueil du téléphone (HOME) : après un redémarrage, l'écoute reprend depuis lui. -->
         <activity
-            android:name=".labo.LaboActivity"
+            android:name=".accueil.AccueilActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:clearTaskOnLaunch="true"
             android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize">
+            android:theme="@android:style/Theme.Black.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Labo du développeur : ouvert depuis l'atelier, ou par adb (exporté pour « am start »). -->
+        <activity
+            android:name=".labo.LaboActivity"
+            android:exported="true"
+            android:label="Anomie labo"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".ecoute.ServiceEcoute"

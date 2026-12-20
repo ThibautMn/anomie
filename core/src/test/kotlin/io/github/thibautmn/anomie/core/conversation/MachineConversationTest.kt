@@ -13,6 +13,7 @@ import io.github.thibautmn.anomie.core.evenements.LlmScripte
 import io.github.thibautmn.anomie.core.evenements.ReponseScriptee
 import io.github.thibautmn.anomie.core.evenements.Rejeu
 import io.github.thibautmn.anomie.core.indices.TypeEtape
+import io.github.thibautmn.anomie.core.prediction.Candidat
 import io.github.thibautmn.anomie.core.reponse.NatureReponse
 import io.github.thibautmn.anomie.core.voix.Voix
 import kotlin.test.Test
@@ -33,7 +34,7 @@ class MachineConversationTest {
     private val blocageChez = parole(0, 1_500, "je vais chez")
     private val reponseMarie = ReponseScriptee(Fixtures.json(MARIE, PIERRE, MARTINE))
 
-    private fun rejouer(entrees: List<Entree>, vararg reponses: ReponseScriptee, reglages: Reglages = Reglages()) =
+    private fun rejouer(entrees: List<Entree>, vararg reponses: ReponseScriptee, reglages: Reglages = Fixtures.REGLAGES) =
         Rejeu(Fixtures.machine(reglages), LlmScripte(*reponses)).executer(entrees)
 
     private fun Rejeu.Resultat.indices() = evenements<Evenement.Indice>()
@@ -108,6 +109,7 @@ class MachineConversationTest {
         val invalide = ReponseScriptee("Désolé, je ne peux pas répondre.")
         val r = rejouer(blocageChez, invalide, reponseMarie)
         assertEquals(listOf(1, 2), r.evenements<Evenement.LlmRequete>().map { it.essai })
+        assertEquals(listOf(1, 2), r.effetsDe<Effet.AppelerLlm>().map { it.second.essai }, "l'application choisit le modèle de repli au réessai")
         assertEquals("ma…", r.indices().first().texte)
 
         val r2 = rejouer(blocageChez, invalide, invalide)
@@ -276,5 +278,73 @@ class MachineConversationTest {
     fun `préchauffage de la connexion quand quelqu'un commence à parler, au plus une fois par minute`() {
         val r = rejouer(parole(0, 500, "bonjour") + parole(10_000, 10_500, "ça va") + parole(70_000, 70_500, "oui"))
         assertEquals(listOf(0L, 70_000L), r.effetsDe<Effet.PrechaufferLlm>().map { it.first })
+    }
+
+    @Test
+    fun `un début que la synthèse épellerait est réécrit, sauf si le réglage le coupe`() {
+        val aide = Candidat("de l'aide", "èd", "Pour vous aider ?", listOf("aide"))
+        val reponse = ReponseScriptee(Fixtures.json(aide, PIERRE, MARTINE))
+        assertEquals("ède…", rejouer(blocageChez, reponse).indices().first().texte)
+
+        val sans = Fixtures.REGLAGES.copy(indices = ReglagesIndices(reecrireDebuts = false))
+        assertEquals("èd…", rejouer(blocageChez, reponse, reglages = sans).indices().first().texte)
+    }
+
+    // ------------------------------------------------ décisions du 2026-12-20 (essai au micro)
+
+    @Test
+    fun `oui après le début, le mot entier dit et affiché, puis validé par le silence`() {
+        val r = rejouer(blocageChez + parole(5_300, 5_600, "oui"), reponseMarie)
+        val mot = r.indices()[1]
+        assertEquals(TypeEtape.MOT, mot.etape, "pas d'indice de sens après « oui »")
+        assertEquals("Marie ?", mot.texte)
+        assertTrue(r.effetsDe<Effet.Afficher>().any { it.second == Effet.Afficher(Ecran.Mot("Marie")) })
+        val resultat = r.evenements<Evenement.Resultat>().single()
+        assertEquals(IssueRecherche.VALIDE, resultat.issue)
+        assertEquals(TypeValidation.OUI_DIT, resultat.validation)
+        assertEquals("Marie", resultat.mot)
+        assertEquals(2, r.indices().size, "rien après le mot validé")
+    }
+
+    @Test
+    fun `bouton Oui sur le début, puis Non sur le mot, candidat suivant`() {
+        // Oui pendant la fenêtre qui suit « ma… », puis Non pendant celle qui suit « Marie ? ».
+        val r = rejouer(blocageChez + Entree.BoutonAppuye(5_500, TypeBouton.OUI) + Entree.BoutonAppuye(8_000, TypeBouton.NON), reponseMarie)
+        // Martine partage le début « ma… », déjà donné : son indice de sens vient tout de suite.
+        assertEquals(listOf(TypeEtape.DEBUT, TypeEtape.MOT, TypeEtape.SENS), r.indices().take(3).map { it.etape })
+        assertEquals("Martine", r.indices()[2].mot)
+        assertTrue(r.evenements<Evenement.Resultat>().none { it.issue == IssueRecherche.VALIDE })
+    }
+
+    @Test
+    fun `sa phrase redite juste après la proposition vaut non`() {
+        val r = rejouer(blocageChez + parole(5_300, 6_300, "je vais chez"), reponseMarie)
+        assertEquals(NatureReponse.PHRASE_REPETEE, r.evenements<Evenement.Reponse>().first().nature)
+        assertEquals(listOf("ma…", "pi…"), r.indices().take(2).map { it.texte })
+    }
+
+    @Test
+    fun `sans contexte suffisant, le blocage est noté mais rien n'est proposé`() {
+        val seule = rejouer(parole(0, 1_500, "j'ai allumé le truc"), reponseMarie, reglages = Reglages())
+        val b = seule.evenements<Evenement.Blocage>().single()
+        assertEquals(1, b.motsContexte)
+        assertEquals("contexte_insuffisant", seule.evenements<Evenement.Resultat>().single().raison)
+        assertTrue(seule.effetsDe<Effet.AppelerLlm>().isEmpty())
+        assertTrue(seule.indices().isEmpty())
+
+        // Le contexte vient aussi de ses interlocuteurs.
+        val conversation = parole(0, 1_500, "tu as envoyé ton message à Pierre", Voix.AUTRE) + parole(2_000, 3_500, "j'ai allumé le truc")
+        val avec = rejouer(conversation, reponseMarie, reglages = Reglages())
+        assertEquals(4, avec.evenements<Evenement.Blocage>().single().motsContexte)
+        assertEquals(1, avec.effetsDe<Effet.AppelerLlm>().size)
+    }
+
+    @Test
+    fun `truc entendu, le LLM cherche le mot qu'il remplace`() {
+        val r = rejouer(parole(0, 2_000, "passe-moi le truc pour couper les roses"), reponseMarie)
+        val contexte = r.effetsDe<Effet.AppelerLlm>().single().second.messages[1].contenu
+        assertTrue(contexte.contains("P=passe-moi le [truc] pour couper les roses"), contexte)
+        val inachevee = rejouer(blocageChez, reponseMarie).effetsDe<Effet.AppelerLlm>().single().second.messages[1].contenu
+        assertTrue(inachevee.contains("P=je vais chez"), inachevee)
     }
 }

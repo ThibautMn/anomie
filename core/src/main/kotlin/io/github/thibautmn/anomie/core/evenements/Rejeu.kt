@@ -47,9 +47,19 @@ class LlmScripte(private val reponses: List<ReponseScriptee>) : LlmSimule {
         reponses.getOrNull(appels++)?.entrees(requete, tMs).orEmpty()
 }
 
-/** Synthèse vocale simulée : durée proportionnelle au texte. */
-data class SyntheseSimulee(val latenceMs: Long = 150, val msParCaractere: Long = 70, val dureeMinMs: Long = 400) {
+/**
+ * Synthèse vocale simulée : durée proportionnelle au texte, ou, pour les énoncés de
+ * [parEnonce] (id → latence, durée), celles mesurées sur le téléphone (rejeu d'un journal).
+ */
+data class SyntheseSimulee(
+    val latenceMs: Long = 150,
+    val msParCaractere: Long = 70,
+    val dureeMinMs: Long = 400,
+    val parEnonce: Map<Long, Pair<Long, Long>> = emptyMap(),
+) {
     fun duree(texte: String): Long = max(dureeMinMs, texte.length * msParCaractere)
+    fun latence(id: Long): Long = parEnonce[id]?.first ?: latenceMs
+    fun duree(id: Long, texte: String): Long = parEnonce[id]?.second ?: duree(texte)
 }
 
 /**
@@ -105,9 +115,9 @@ class Rejeu(
                     is Effet.AnnulerLlm -> file.removeIf { it.requete == effet.requete }
                     is Effet.Prononcer -> {
                         val id = effet.enonce.id
-                        val debut = maintenant + synthese.latenceMs
+                        val debut = maintenant + synthese.latence(id)
                         programmer(Entree.SyntheseCommencee(debut, id), enonce = id)
-                        programmer(Entree.SyntheseTerminee(debut + synthese.duree(effet.enonce.texte), id), enonce = id)
+                        programmer(Entree.SyntheseTerminee(debut + synthese.duree(id, effet.enonce.texte), id), enonce = id)
                         syntheseEnCours = id
                     }
                     Effet.ArreterSynthese -> {

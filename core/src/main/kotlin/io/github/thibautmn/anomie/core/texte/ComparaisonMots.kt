@@ -2,7 +2,7 @@ package io.github.thibautmn.anomie.core.texte
 
 /**
  * Comparaison tolérante entre ce que la reconnaissance a entendu et un mot attendu :
- * même clé, ou distance d'édition faible, ou même prononciation.
+ * même clé, ou distance d'édition faible avec le même premier son, ou même prononciation.
  */
 object ComparaisonMots {
 
@@ -21,9 +21,13 @@ object ComparaisonMots {
         val b = Normalisation.cle(attendu)
         if (a.isEmpty() || b.isEmpty()) return false
         if (a == b) return true
-        if (DistanceEdition.distance(a, b) <= distanceToleree(b.length)) return true
         val pa = Phonetique.cle(entendu)
-        return pa.length >= 2 && pa == Phonetique.cle(attendu)
+        val pb = Phonetique.cle(attendu)
+        // La tolérance ne vaut qu'entre mots qui commencent par le même son : le début est ce qu'on
+        // lui a soufflé. Sans cela, « est » (dans « est-ce que ») valait « test », à une lettre près.
+        val memeDebut = pa.isNotEmpty() && pb.isNotEmpty() && pa[0] == pb[0]
+        if (memeDebut && DistanceEdition.distance(a, b) <= distanceToleree(b.length)) return true
+        return pa.length >= 2 && pa == pb
     }
 
     /**

@@ -1,6 +1,7 @@
 package io.github.thibautmn.anomie.core.prompt
 
 import io.github.thibautmn.anomie.core.Fixtures
+import io.github.thibautmn.anomie.core.blocage.Remplacement
 import io.github.thibautmn.anomie.core.voix.Voix
 import java.time.LocalDateTime
 import kotlin.test.Test
@@ -102,5 +103,19 @@ class ConstructeurPromptTest {
         assertEquals(4, EstimateurTokens().estimer("je vais chez"))
         assertEquals(0, EstimateurTokens().estimer(""))
         assertEquals(6, EstimateurTokens(caracteresParToken = 2.2).estimer("je vais chez"))
+    }
+
+    @Test
+    fun `truc dans la phrase, section du remplacement, et gabarit v1 encore lisible`() {
+        val r = Remplacement("j'ai allumé le ", "truc", "")
+        val p = ConstructeurPrompt(Fixtures.gabarit()).construire(DemandePrediction("j'ai allumé le truc", emptyList(), ContexteExterne(), r))
+        assertTrue(p.messages[1].contenu.startsWith("P=j'ai allumé le [truc]\n"), p.messages[1].contenu)
+
+        val v1 = Fixtures.GABARIT_FICTIF
+            .replace("P={{phrase_bloquee}}", "P={{phrase}}")
+            .substringBefore("=== phrase_inachevee ===").trimEnd()
+        val g = Gabarit.lire("fictif_v1", v1, ConstructeurPrompt.SCHEMA_V1, ConstructeurPrompt.OBLIGATOIRES_V1)
+        val p1 = ConstructeurPrompt(g).construire(DemandePrediction("j'ai allumé le truc", emptyList(), ContexteExterne(), r))
+        assertTrue(p1.messages[1].contenu.startsWith("P=j'ai allumé le truc\n"), p1.messages[1].contenu)
     }
 }

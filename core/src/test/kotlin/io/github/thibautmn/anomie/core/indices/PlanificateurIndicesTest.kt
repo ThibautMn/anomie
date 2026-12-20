@@ -68,11 +68,14 @@ class PlanificateurIndicesTest {
     }
 
     @Test
-    fun `oui après un début ou un sens, étape suivante tout de suite`() {
+    fun `oui après un début ou un sens, le mot entier tout de suite`() {
         val p = plan(MARIE, PIERRE, MARTINE)
         p.demarrer()
-        assertEquals("sens:Marie", p.apresOui().resume())
-        assertEquals("mot:Marie", p.apresOui().resume())
+        assertEquals("mot:Marie", p.apresOui().resume(), "oui après le début")
+        val q = plan(MARIE, PIERRE, MARTINE)
+        q.demarrer()
+        assertEquals("sens:Marie", q.apresSilence().resume())
+        assertEquals("mot:Marie", q.apresOui().resume(), "oui après le sens")
     }
 
     @Test

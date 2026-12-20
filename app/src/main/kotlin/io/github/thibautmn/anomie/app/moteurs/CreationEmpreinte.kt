@@ -55,10 +55,14 @@ class CreationEmpreinte(private val dossiers: Dossiers, private val log: (String
     }
 
     companion object {
-        /** Les empreintes du labo, par micro, pour le modèle donné. */
-        fun charger(dossiers: Dossiers, modele: String): ReferencesVoix {
+        /**
+         * Les empreintes de [qui] (« dev », « elle »…), par micro, pour le modèle donné :
+         * fichiers `empreintes/<qui>-<micro>-<modèle>.json`. Null : toutes (labo).
+         */
+        fun charger(dossiers: Dossiers, modele: String, qui: String? = null): ReferencesVoix {
             val json = Json { ignoreUnknownKeys = true }
             val parMicro = dossiers.empreintes.listFiles().orEmpty().filter { it.extension == "json" }
+                .filter { qui == null || it.name.startsWith("$qui-") }
                 .map { json.decodeFromString(EmpreinteEnregistree.serializer(), it.readText()) }
                 .filter { it.modele == modele }
                 .associate { IdMicro(it.micro) to it.vecteur.toFloatArray() }

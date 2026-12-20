@@ -5,6 +5,7 @@ import io.github.thibautmn.anomie.core.conversation.Entree
 import io.github.thibautmn.anomie.core.conversation.MachineConversation
 import io.github.thibautmn.anomie.core.conversation.Reglages
 import io.github.thibautmn.anomie.core.prediction.Candidat
+import io.github.thibautmn.anomie.core.prediction.ReglagesPrediction
 import io.github.thibautmn.anomie.core.prompt.ConstructeurPrompt
 import io.github.thibautmn.anomie.core.prompt.ContexteExterne
 import io.github.thibautmn.anomie.core.prompt.Gabarit
@@ -27,7 +28,7 @@ object Fixtures {
         === systeme ===
         SYS {{candidats_min}}-{{candidats_max}}
         === contexte ===
-        P={{phrase}}
+        P={{phrase_bloquee}}
         E={{echanges}}
         R={{proches}}
         M={{memoire}}
@@ -47,12 +48,22 @@ object Fixtures {
         {{texte}}
         === liste_vide ===
         -
+        === phrase_inachevee ===
+        {{phrase}}
+        === phrase_remplacement ===
+        {{avant}}[{{remplacant}}]{{apres}}
     """.trimIndent()
+
+    /**
+     * Réglages des tests du déroulement : sans minimum de contexte, pour pouvoir bloquer sur
+     * une phrase isolée (« je vais chez »). Le minimum est testé à part, avec sa valeur réelle.
+     */
+    val REGLAGES = Reglages(prediction = ReglagesPrediction(contexteMotsMin = 0))
 
     fun gabarit(): Gabarit = Gabarit.lire("fictif", GABARIT_FICTIF, ConstructeurPrompt.SCHEMA, ConstructeurPrompt.OBLIGATOIRES)
 
     fun machine(
-        reglages: Reglages = Reglages(),
+        reglages: Reglages = REGLAGES,
         source: SourceContexte = SourceContexte { ContexteExterne() },
     ) = MachineConversation(reglages, ConstructeurPrompt(gabarit(), reglages.prompt, reglages.prediction), source)
 

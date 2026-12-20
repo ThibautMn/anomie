@@ -72,4 +72,25 @@ class ReconnaisseurReponseTest {
         assertEquals(NatureReponse.AUTRE, nature("euh"))
         assertEquals(NatureReponse.AUTRE, nature("je ne sais pas du tout ce que je voulais te raconter"))
     }
+
+    @Test
+    fun `un mot courant à une lettre du candidat ne le valide pas`() {
+        val test = io.github.thibautmn.anomie.core.prediction.Candidat("test", "tèst", "Pour vérifier ?", listOf("tests"))
+        val c = ContexteReponse(test, listOf(test), listOf("tèst"))
+        assertEquals(NatureReponse.AUTRE, nature("est-ce que tu", c))
+        assertEquals(NatureReponse.MOT_PROPOSE, nature("je vais refaire un test", c))
+    }
+
+    @Test
+    fun `sa phrase d'origine redite vaut non, pas une phrase voisine`() {
+        val ordinateur = io.github.thibautmn.anomie.core.prediction.Candidat("ordinateur", "or", "Pour écrire ?", listOf("ordinateurs"))
+        val c = ContexteReponse(ordinateur, listOf(ordinateur), listOf("or"), phraseOrigine = "j'ai allumé le truc")
+        for (redite in listOf("j'ai allumé le truc", "euh j'ai allumé le truc euh", "la souris enfin j'ai allumé le truc", "non j'ai allumé le truc")) {
+            assertEquals(NatureReponse.PHRASE_REPETEE, nature(redite, c), redite)
+        }
+        assertEquals(NatureReponse.AUTRE, nature("j'ai allumé la télé", c), "elle finit autrement")
+        assertEquals(NatureReponse.AUTRE, nature("le truc", c), "trop peu de sa phrase")
+        assertEquals(NatureReponse.MOT_PROPOSE, nature("j'ai allumé l'ordinateur", c))
+        assertEquals(NatureReponse.AUTRE, nature("j'ai allumé le truc", c.copy(phraseOrigine = null)))
+    }
 }
