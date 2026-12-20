@@ -1,0 +1,20 @@
+{
+  "proches": [
+    {"prenom": "Marie", "lien": "fille"},
+    {"prenom": "Pierre", "lien": "fils"},
+    {"prenom": "Thomas", "lien": "petit-fils, fils de Marie"},
+    {"prenom": "Lucie", "lien": "voisine"},
+    {"prenom": "Nadia", "lien": "aide à domicile"}
+  ],
+  "mots": [
+    "pharmacie", "jardin", "rosiers", "tricot", "mots fléchés", "soupe", "lunettes",
+    "télécommande", "marché", "boulangerie", "cimetière", "fauteuil"
+  ],
+  "faits": [
+    "Marie vient le jeudi après-midi",
+    "Son chat s'appelle Minou",
+    "Nadia passe le lundi et le vendredi matin",
+    "Son mari, Henri, est mort il y a trois ans",
+    "Elle fait des mots fléchés tous les matins"
+  ]
+}

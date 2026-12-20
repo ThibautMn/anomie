@@ -1,0 +1,22 @@
+# Modèles et bibliothèques téléchargés dans modeles/ (exclu de git) par ./gradlew telechargerModeles.
+# Somme SHA-256 vérifiée à chaque téléchargement : celle publiée par GitHub quand elle existe,
+# sinon calculée au premier téléchargement puis figée ici (vosk-model-small-fr-0.22 : le 2026-12-19).
+# Colonnes, séparées par des tabulations : groupe, nom (fichier ou dossier dans modeles/), url, sha256, extraction (zip, tar.bz2 ou -)
+#
+# Groupes : jvm (bibliothèque sherpa-onnx pour le banc), android (AAR sherpa-onnx pour :app),
+# vad, empreinte, stt (modèles), essai (fichiers audio de démonstration).
+jvm	sherpa-onnx-jvm-2.0.4.jar	https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-jvm-2.0.4.jar	fcafcfc2f038d3b6837f6169fb1a1ff58fa67d75dc1461b0045a9f40669df899	-
+jvm	sherpa-onnx-native-lib-linux-x64-2.0.4.jar	https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-native-lib-linux-x64-2.0.4.jar	86cf220f4020e0a921066a6cc0b20b35d706d560f1ef1b6071da0f72f7662fbf	-
+android	sherpa-onnx-2.0.4.aar	https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar	1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc	-
+vad	silero_vad.onnx	https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx	9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6	-
+empreinte	3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx	https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx	98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5	-
+empreinte	3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx	https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx	c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee	-
+empreinte	wespeaker_en_voxceleb_resnet34_LM.onnx	https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx	ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b	-
+stt	vosk-model-small-fr-0.22	https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip	cabf6180e177eb9b3a9a9d43a437bd5e549f3a7d09525e5d69a3fed787be12ad	zip
+stt	vosk-model-small-fr-0.22-onnx-int8	https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/vosk-model-small-fr-0.22-onnx-int8.zip	dc3d056d9ab90e0a38e713188de7d533c27b1ff6a689d1da1b7d20870e5769e5	zip
+stt	vosk-model-small-fr-pguyot-0.3-onnx-int8	https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/vosk-model-small-fr-pguyot-0.3-onnx-int8.zip	0eddf51d77dd2b18b2d151200db5f982aeef5a4ec95e58a3429ec2e788394b26	zip
+stt	sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06	https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06.tar.bz2	e6ffd3dc43725cd6c8137b05c739f15607d0df946b9b90eb141e10059efca024	tar.bz2
+stt	sherpa-onnx-nemo-fast-conformer-transducer-en-de-es-fr-14288-int8	https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-fast-conformer-transducer-en-de-es-fr-14288-int8.tar.bz2	69416bd0845a8c1e78a110e7a6434fcf94af0c0c905d4d4d288e42d7b013af74	tar.bz2
+stt	sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8	https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8.tar.bz2	7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9	tar.bz2
+stt	sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8	https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2	a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1	tar.bz2
+essai	fr.wav	https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/fr.wav	b59be4349b92d344fb903677165eaf4694025d1ab119c608726ecbcb3164b528	-
