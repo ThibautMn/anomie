@@ -15,15 +15,15 @@ class TriVoixTest {
     fun `elle, autre, indécis selon la ressemblance`() {
         assertEquals(Voix.ELLE, tri.decider(floatArrayOf(1f, 0.2f, 0f), 0, 2000, IdMicro.TELEPHONE).voix)
         assertEquals(Voix.AUTRE, tri.decider(floatArrayOf(0f, 1f, 0f), 3000, 5000, IdMicro.TELEPHONE).voix)
-        // cos ≈ 0,55 : entre les deux seuils (0,4 et 0,6).
-        assertEquals(Voix.INDECIS, tri.decider(floatArrayOf(1f, 1.5f, 0f), 6000, 8000, IdMicro.TELEPHONE).voix)
+        // cos ≈ 0,41 : entre les deux seuils (0,40 et 0,45).
+        assertEquals(Voix.INDECIS, tri.decider(floatArrayOf(1f, 2.2f, 0f), 6000, 8000, IdMicro.TELEPHONE).voix)
     }
 
     @Test
     fun `un morceau court demande des seuils plus stricts`() {
         // cos ≈ 0,707 : « elle » sur 2 s, indécis sur 0,5 s.
         val v = floatArrayOf(1f, 1f, 0f)
-        val reglages = ReglagesVoix(seuilElle = 0.7f)
+        val reglages = ReglagesVoix(seuilElle = 0.7f, seuilElleCourt = 0.75f)
         val t = TriVoix(reglages, ReferencesVoix("m", mapOf(IdMicro.TELEPHONE to elle)))
         assertEquals(Voix.ELLE, t.decider(v, 0, 2000, IdMicro.TELEPHONE).voix)
         assertEquals(Voix.INDECIS, t.decider(v, 3000, 3500, IdMicro.TELEPHONE).voix)

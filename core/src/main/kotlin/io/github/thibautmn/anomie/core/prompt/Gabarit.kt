@@ -10,6 +10,8 @@ package io.github.thibautmn.anomie.core.prompt
  */
 class Gabarit private constructor(val nom: String, private val sections: Map<String, String>) {
 
+    fun contient(section: String): Boolean = section in sections
+
     fun section(nom: String): String = sections[nom] ?: throw IllegalArgumentException("Section absente du gabarit ${this.nom} : $nom")
 
     fun remplir(section: String, champs: Map<String, String>): String =
@@ -19,7 +21,8 @@ class Gabarit private constructor(val nom: String, private val sections: Map<Str
         }
 
     companion object {
-        private val champ = Regex("\\{\\{(\\w+)}}")
+        // Accolades fermantes échappées : le moteur ICU d'Android refuse « }} » nu (la JVM l'accepte).
+        private val champ = Regex("\\{\\{(\\w+)\\}\\}")
         private val entete = Regex("^===\\s*(\\w+)\\s*===\\s*$")
 
         /**

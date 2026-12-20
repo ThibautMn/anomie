@@ -35,4 +35,12 @@ data class ReglagesPrediction(
     val margeReessaiMs: Long = 1_500,
     /** Préchauffage de la connexion au plus une fois par intervalle, quand quelqu'un commence à parler. */
     val prechauffageIntervalleMs: Long = 60_000,
+    /**
+     * Contexte minimal pour appeler le LLM : mots pleins différents (hors mots-outils,
+     * hésitations et « truc ») dans sa phrase et dans les échanges récents retenus pour le
+     * prompt, les siens comme ceux des proches. En dessous, on se tait : mieux vaut ne rien
+     * proposer que proposer au hasard (« j'ai allumé le truc », seul : un seul mot plein).
+     * 0 : pas de minimum.
+     */
+    val contexteMotsMin: Int = 3,
 )

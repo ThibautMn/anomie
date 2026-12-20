@@ -72,7 +72,14 @@ import kotlinx.coroutines.withContext
  *   adb shell am start -n io.github.thibautmn.anomie/io.github.thibautmn.anomie.app.labo.LaboActivity --es tache vitesse [--es moteurs vosk,kroko] [--es dossier <chemin>]
  *
  * tâches : vitesse, synthese, speechrecognizer, disponibilite, telecharger-fr, empreinte,
- * ecoute (--es moteur vosk), ecoute-arret. Suivi : `adb logcat -s anomie`.
+ * ecoute, ecoute-arret, essai (--es dossier <WAV ou dossier> [--el pause_ms 20000]),
+ * afficher (--es mot …, contrôle de l'écran d'accueil), jouer (--es dossier <WAV> : sur le
+ * haut-parleur, pour essayer le vrai micro sans parler).
+ * Suivi : `adb logcat -s anomie`.
+ *
+ * Phase 3 : l'écoute est celle de l'application (service d'écoute, journal du jour). Le labo la
+ * suspend à son ouverture, pour garder le micro à ses enregistrements ; elle reprend au retour
+ * à l'écran d'accueil. Il n'est plus dans le lanceur : on l'ouvre depuis l'atelier ou par adb.
  */
 class LaboActivity : ComponentActivity() {
 
@@ -89,6 +96,11 @@ class LaboActivity : ComponentActivity() {
         protocole = ElementProtocole.lire(assets.open("protocole_v1.jsonl").bufferedReader().readText())
         enregistreur = EnregistreurProtocole(dossiers, protocole)
         demanderPermissions()
+        val tacheDemandee = intent?.getStringExtra("tache")
+        if (tacheDemandee !in setOf("ecoute", "essai", "afficher", "jouer") && ServiceEcoute.etat.value.actif) {
+            ServiceEcoute.arreter(this, voulu = false)
+            log("Écoute suspendue pendant le labo (elle reprend au retour à l'écran d'accueil)")
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize(), color = Color.Black) { Ecran() }
@@ -121,8 +133,31 @@ class LaboActivity : ComponentActivity() {
             "disponibilite" -> lancer("disponibilité") { log(ReconnaissanceAndroid(this, dossiers, log).disponibilite()) }
             "telecharger-fr" -> lancer("téléchargement du français") { ReconnaissanceAndroid(this, dossiers, log).telechargerFrancais() }
             "empreinte" -> empreinte(dossier)
-            "ecoute" -> ServiceEcoute.demarrer(this, i.getStringExtra("moteur") ?: "vosk")
-            "ecoute-arret" -> ServiceEcoute.arreter(this)
+            "ecoute" -> ServiceEcoute.demarrer(this, relancer = true)
+            "ecoute-arret" -> ServiceEcoute.arreter(this, voulu = true)
+            "jouer" -> {
+                // Essai du vrai micro sans parler : un WAV joué sur le haut-parleur pendant l'écoute.
+                val f = dossier ?: error("--es dossier <fichier WAV> manquant")
+                log("Lecture sur le haut-parleur : ${f.name}")
+                android.media.MediaPlayer().apply {
+                    setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+                    setDataSource(f.path)
+                    setOnCompletionListener { it.release() }
+                    prepare()
+                    start()
+                }
+            }
+            "afficher" -> {
+                // Contrôle de l'écran d'accueil : le mot (--es mot …) y est montré 20 s.
+                ServiceEcoute.montrerPourEssai(i.getStringExtra("mot"))
+                startActivity(Intent(this, io.github.thibautmn.anomie.app.accueil.AccueilActivity::class.java))
+                window.decorView.postDelayed({ ServiceEcoute.montrerPourEssai(null) }, 20_000)
+            }
+            "essai" -> {
+                val chemin = dossier?.path ?: dossiers.essais.path
+                log("Essai de bout en bout sur $chemin")
+                ServiceEcoute.demarrer(this, essai = chemin, pauseMs = i.getLongExtra("pause_ms", 20_000))
+            }
             else -> log("Tâche inconnue : $t")
         }
     }
@@ -285,19 +320,17 @@ class LaboActivity : ComponentActivity() {
     @Composable
     private fun OngletEcoute() {
         val etat by ServiceEcoute.etat.collectAsStateWithLifecycle()
-        val moteurs = remember { CatalogueMoteurs.disponibles(dossiers.modeles).filter { it in setOf("vosk", "vosk-onnx", "pguyot-onnx", "kroko") } }
-        var moteur by remember { mutableStateOf(moteurs.firstOrNull() ?: "vosk") }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                moteurs.forEach { m -> FilterChip(selected = moteur == m, onClick = { moteur = m }, label = { Text(m) }, enabled = !etat.actif) }
-            }
+            Text("Moteur et réglages : files/appli.json et files/reglages.json", color = Color.Gray, fontSize = 12.sp)
             if (etat.actif) {
-                Button(onClick = { ServiceEcoute.arreter(this@LaboActivity) }) { Text("Arrêter l'écoute", fontSize = 20.sp) }
+                Button(onClick = { ServiceEcoute.arreter(this@LaboActivity, voulu = true) }) { Text("Arrêter l'écoute", fontSize = 20.sp) }
             } else {
-                Button(onClick = { ServiceEcoute.demarrer(this@LaboActivity, moteur) }) { Text("Démarrer l'écoute continue", fontSize = 20.sp) }
+                Button(onClick = { ServiceEcoute.demarrer(this@LaboActivity, relancer = true) }) { Text("Démarrer l'écoute", fontSize = 20.sp) }
             }
+            Button(onClick = { ServiceEcoute.demarrer(this@LaboActivity, essai = dossiers.essais.path) }) { Text("Essai de bout en bout (WAV de essais/)") }
             if (etat.actif || etat.morceaux > 0) {
-                Text("Moteur ${etat.moteur} · micro ${etat.micro} · ${etat.morceaux} morceaux", color = Color.White)
+                Text("Moteur ${etat.moteur} · micro ${etat.micro} · ${etat.morceaux} morceaux · ${etat.blocages} blocages", color = Color.White)
+                Text("Dernier délai blocage → indice : ${etat.derniereLatenceMs?.let { "$it ms" } ?: "—"}", color = Color.White)
                 Text("Calcul : ${"%.1f".format(etat.cpuPourcent)} % d'un cœur · batterie ${etat.batterie}", color = Color.White)
                 Text("Voix : ${etat.derniereVoix}", color = Color(0xFF80CBC4), fontSize = 18.sp)
                 Text(etat.dernierTexte, color = Color(0xFFFFF59D), fontSize = 22.sp)

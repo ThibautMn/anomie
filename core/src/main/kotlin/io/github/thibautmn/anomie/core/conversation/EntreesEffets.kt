@@ -65,10 +65,14 @@ sealed interface Effet {
     /** Remplace le réveil précédent. */
     data class ProgrammerReveil(val tMs: Long) : Effet
 
-    data class AppelerLlm(val requete: Int, val messages: List<MessagePrompt>) : Effet
+    /** [essai] : 1 au premier appel d'une recherche, 2 au réessai (l'application peut changer de modèle). */
+    data class AppelerLlm(val requete: Int, val messages: List<MessagePrompt>, val essai: Int = 1) : Effet
     data class AnnulerLlm(val requete: Int) : Effet
 
-    /** Ouvrir la connexion TLS quand quelqu'un commence à parler, pour gagner 150 à 400 ms au blocage. */
+    /**
+     * Quelqu'un commence à parler : ouvrir la connexion TLS (150 à 400 ms gagnés au blocage)
+     * et réveiller la synthèse vocale (3,8 s pour la première phrase d'un moteur endormi).
+     */
     data object PrechaufferLlm : Effet
 
     data class Prononcer(val enonce: Enonce) : Effet

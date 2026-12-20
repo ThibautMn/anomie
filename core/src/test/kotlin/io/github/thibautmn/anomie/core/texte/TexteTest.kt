@@ -74,6 +74,10 @@ class ComparaisonMotsTest {
         assertTrue(ComparaisonMots.proches("sécatuer", "sécateur"))
         assertFalse(ComparaisonMots.proches("la", "ma"))
         assertFalse(ComparaisonMots.proches("chemise", "chaise"))
+        // Journal du 2026-12-20 : « est-ce que tu » validait « test ». Le premier son doit être le même.
+        assertFalse(ComparaisonMots.proches("est", "test"))
+        assertFalse(ComparaisonMots.proches("porte", "sorte"))
+        assertTrue(ComparaisonMots.proches("farmacie", "pharmacie"), "même premier son, écrit autrement")
     }
 
     @Test

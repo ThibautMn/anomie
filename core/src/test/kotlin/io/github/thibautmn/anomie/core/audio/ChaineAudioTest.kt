@@ -103,3 +103,93 @@ class FormatWavTest {
         kotlin.test.assertTrue(relu.all { it.toInt() == 1000 })
     }
 }
+
+class GainNumeriqueTest {
+    @Test
+    fun `+12 dB multiplie par 4 environ et écrête`() {
+        val e = shortArrayOf(1000, -1000, 10_000, -10_000, 0)
+        val g = GainNumerique.appliquer(e, 12.0)
+        assertEquals(3981, g[0].toInt())
+        assertEquals(-3981, g[1].toInt())
+        assertEquals(32767, g[2].toInt())
+        assertEquals(-32768, g[3].toInt())
+        assertEquals(0, g[4].toInt())
+        kotlin.test.assertSame(e, GainNumerique.appliquer(e, 0.0), "gain nul : pas de copie")
+    }
+}
+
+/**
+ * Empreinte sur la fenêtre du tour : l'empreinte factice code la durée d'audio reçue et le
+ * premier échantillon, pour vérifier ce que la chaîne lui donne.
+ */
+class FenetreEmpreinteTest {
+    private val micro = IdMicro.TELEPHONE
+
+    /** Rend (1, durée en s) : même direction pour tous, sauf si le premier échantillon est négatif (« autre »). */
+    private class EmpreinteEspion : EmpreinteVocale {
+        override val modele = "espion"
+        val durees = mutableListOf<Long>()
+        override fun calculer(morceau: MorceauAudio): FloatArray {
+            durees += morceau.echantillons.size * 1000L / FREQUENCE_HZ
+            return if (morceau.echantillons.first() < 0) floatArrayOf(0f, 1f) else floatArrayOf(1f, 0f)
+        }
+    }
+
+    /** Détecteur qui rend, à la trame donnée, le morceau programmé. */
+    private class DetecteurMorceaux(private val morceaux: Map<Long, MorceauAudio>) : DetecteurParole {
+        override fun analyser(trame: Trame): List<TransitionParole> {
+            val m = morceaux[trame.debutMs] ?: return emptyList()
+            return listOf(TransitionParole.Debut(m.debutMs), TransitionParole.Fin(m))
+        }
+        override fun reinitialiser() {}
+    }
+
+    private class SttMuet : SpeechToText {
+        override val nom = "muet"
+        override fun debutMorceau(tMs: Long) {}
+        override fun accepter(trame: Trame) = emptyList<ResultatStt.Partiel>()
+        override fun finMorceau(tMs: Long) = ResultatStt.Final(listOf(MotReconnu("mot", 0, 1)), tMs)
+        override fun abandonner() {}
+    }
+
+    private fun morceau(debut: Long, fin: Long, signe: Float = 1f) =
+        MorceauAudio(debut, fin, FloatArray(((fin - debut) * FREQUENCE_HZ / 1000).toInt()) { signe * 0.1f }, micro)
+
+    private fun passer(vararg morceaux: MorceauAudio, reglages: ReglagesVoix = ReglagesVoix()): Pair<List<Evenement.Morceau>, EmpreinteEspion> {
+        val espion = EmpreinteEspion()
+        val chaine = ChaineAudio(
+            DetecteurMorceaux(morceaux.associateBy { it.finMs }), SttMuet(), espion,
+            TriVoix(reglages, ReferencesVoix("espion", mapOf(micro to floatArrayOf(1f, 0f)))),
+            ReglagesChaine(gainDbParMicro = emptyMap()),
+        )
+        val fin = morceaux.maxOf { it.finMs }
+        val evenements = (0L..fin step 10).flatMap { chaine.traiter(Trame(it, ShortArray(160), micro)) }
+        return evenements.filterIsInstance<Evenement.Morceau>() to espion
+    }
+
+    @Test
+    fun `un morceau court du même locuteur est jugé sur les 3 dernières secondes du tour`() {
+        val (m, espion) = passer(morceau(0, 2_000), morceau(2_500, 3_300))
+        assertEquals(listOf(2_000L, 800L, 2_800L), espion.durees, "morceau 1, puis morceau 2 seul, puis fenêtre")
+        assertEquals(null, m[0].fenetreMs)
+        assertEquals(2_800L, m[1].fenetreMs)
+        assertEquals(1f, m[1].ressemblanceMorceau)
+        assertEquals(Voix.ELLE, m[1].voix)
+    }
+
+    @Test
+    fun `la fenêtre est limitée à 3 s, et un long morceau est coupé à 3 s`() {
+        val (_, espion) = passer(morceau(0, 5_000), morceau(5_500, 6_500))
+        assertEquals(listOf(3_000L, 1_000L, 3_000L), espion.durees)
+    }
+
+    @Test
+    fun `pas de fenêtre après un changement de locuteur ou un long silence`() {
+        val (m1, e1) = passer(morceau(0, 2_000, signe = -1f), morceau(2_500, 3_300))
+        assertEquals(listOf(2_000L, 800L), e1.durees, "autre voix avant : morceau seul")
+        assertEquals(null, m1[1].fenetreMs)
+
+        val (_, e2) = passer(morceau(0, 2_000), morceau(8_000, 8_800))
+        assertEquals(listOf(2_000L, 800L), e2.durees, "6 s d'écart : nouveau tour")
+    }
+}

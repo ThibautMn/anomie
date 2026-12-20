@@ -6,6 +6,7 @@ import io.github.thibautmn.anomie.core.texte.MotsOutils
 import io.github.thibautmn.anomie.core.texte.Normalisation
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.math.ceil
 
 @Serializable
 enum class NatureReponse {
@@ -24,6 +25,9 @@ enum class NatureReponse {
     /** Elle dit un autre mot qui commence par le début proposé : c'est ce mot-là. */
     @SerialName("autre_mot_meme_debut") AUTRE_MOT_MEME_DEBUT,
 
+    /** Elle répète sa phrase d'origine juste après la proposition : ce n'est pas ce mot-là (comme « non »). */
+    @SerialName("phrase_repetee") PHRASE_REPETEE,
+
     /** Autre chose : changement de sujet. */
     @SerialName("autre") AUTRE,
 
@@ -39,6 +43,12 @@ data class ReglagesReponse(
     val fenetreNegationMots: Int = 3,
     /** Au-delà de N mots (hors hésitations), ce n'est plus un simple « oui » ou « non ». */
     val motsMaxOuiNon: Int = 5,
+    /**
+     * Sa phrase d'origine est répétée si la réponse en reprend au moins cette part des mots,
+     * dans l'ordre (hésitations exclues), et finit sur le même mot.
+     */
+    val repetitionPartMin: Double = 0.6,
+    val repetitionMotsMin: Int = 2,
 )
 
 /** Ce qui a été proposé jusqu'ici, pour interpréter sa réponse. */
@@ -49,6 +59,8 @@ data class ContexteReponse(
     val candidats: List<Candidat>,
     /** Débuts de mots déjà prononcés. */
     val debutsDonnes: List<String>,
+    /** La phrase sur laquelle elle a bloqué. */
+    val phraseOrigine: String? = null,
 )
 
 data class Reponse(
@@ -66,9 +78,10 @@ data class Reponse(
  * Ordre des règles :
  * 1. un candidat est reconnu : rejeté si une négation le précède, sinon validé ;
  * 2. phrase courte avec négation : non ;
- * 3. un mot plein qui commence (à l'oreille) par un début prononcé : ce mot ;
- * 4. phrase courte qui dit oui : oui ;
- * 5. sinon : autre chose.
+ * 3. sa phrase d'origine répétée : comme non ;
+ * 4. un mot plein qui commence (à l'oreille) par un début prononcé : ce mot ;
+ * 5. phrase courte qui dit oui : oui ;
+ * 6. sinon : autre chose.
  */
 class ReconnaisseurReponse(private val reglages: ReglagesReponse = ReglagesReponse()) {
 
@@ -91,7 +104,10 @@ class ReconnaisseurReponse(private val reglages: ReglagesReponse = ReglagesRepon
         // 2. « non », « pas ça », « non non ».
         if (court && pleins.any { it in reglages.negations }) return Reponse(NatureReponse.NON)
 
-        // 3. Un autre mot au même début : « Ma… » → « Martine ».
+        // 3. « j'ai allumé le truc », redit après la proposition : ce n'est pas ce mot-là.
+        if (repete(pleins, contexte.phraseOrigine)) return Reponse(NatureReponse.PHRASE_REPETEE)
+
+        // 4. Un autre mot au même début : « Ma… » → « Martine ».
         for (i in tokens.indices) {
             if (cles[i] in MotsOutils.grammaticaux) continue
             val debut = contexte.debutsDonnes.firstOrNull { ComparaisonMots.commencePar(tokens[i], it) } ?: continue
@@ -99,10 +115,28 @@ class ReconnaisseurReponse(private val reglages: ReglagesReponse = ReglagesRepon
             return Reponse(NatureReponse.AUTRE_MOT_MEME_DEBUT, mot = tokens[i])
         }
 
-        // 4. « oui », « voilà », « c'est ça ».
+        // 5. « oui », « voilà », « c'est ça ».
         if (court && contientOui(pleins)) return Reponse(NatureReponse.OUI)
 
         return Reponse(NatureReponse.AUTRE)
+    }
+
+    private fun repete(pleins: List<String>, origine: String?): Boolean {
+        if (origine == null) return false
+        val o = Normalisation.tokens(origine).map { Normalisation.cle(it) }.filterNot { MotsOutils.estHesitation(it) }
+        if (o.size < reglages.repetitionMotsMin || pleins.size < reglages.repetitionMotsMin) return false
+        if (!ComparaisonMots.proches(pleins.last(), o.last())) return false
+        val communs = plusLongueSuiteCommune(o, pleins)
+        return communs >= reglages.repetitionMotsMin && communs >= ceil(reglages.repetitionPartMin * o.size)
+    }
+
+    /** Nombre de mots communs aux deux listes, dans le même ordre (mots proches à l'oreille ou à l'écrit). */
+    private fun plusLongueSuiteCommune(a: List<String>, b: List<String>): Int {
+        val t = Array(a.size + 1) { IntArray(b.size + 1) }
+        for (i in a.indices.reversed()) for (j in b.indices.reversed()) {
+            t[i][j] = if (ComparaisonMots.proches(b[j], a[i])) t[i + 1][j + 1] + 1 else maxOf(t[i + 1][j], t[i][j + 1])
+        }
+        return t[0][0]
     }
 
     private fun negationAvant(cles: List<String>, position: Int): Boolean {

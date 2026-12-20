@@ -8,6 +8,7 @@ import io.github.thibautmn.anomie.core.prompt.ReglagesPrompt
 import io.github.thibautmn.anomie.core.reponse.ReglagesReponse
 import io.github.thibautmn.anomie.core.voix.ReglagesAdresse
 import io.github.thibautmn.anomie.core.voix.ReglagesChronologie
+import io.github.thibautmn.anomie.core.synthese.ReecritureDebut
 import io.github.thibautmn.anomie.core.voix.ReglagesVoix
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -32,6 +33,10 @@ data class ReglagesIndices(
     val affichageApresValidationMs: Long = 10_000,
     /** Texte prononcé : « ma… » (minuscules et points de suspension : certains moteurs épellent « MA »). */
     val suffixeDebut: String = "…",
+    /** Réécrire les débuts que la synthèse épellerait (« èd » → « ède » : voir `ReecritureDebut`). */
+    val reecrireDebuts: Boolean = true,
+    /** Réécritures exactes, avant les règles (débuts mal lus relevés sur le moteur du téléphone). */
+    val reecrituresDebuts: Map<String, String> = ReecritureDebut.EXCEPTIONS,
     val suffixeMot: String = " ?",
 )
 

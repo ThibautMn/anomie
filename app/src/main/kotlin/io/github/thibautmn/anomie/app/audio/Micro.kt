@@ -6,19 +6,27 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.MediaRecorder
+import android.os.Process
 import android.os.SystemClock
 import io.github.thibautmn.anomie.core.audio.FREQUENCE_HZ
 import io.github.thibautmn.anomie.core.audio.IdMicro
 import io.github.thibautmn.anomie.core.audio.SourceAudio
 import io.github.thibautmn.anomie.core.audio.Trame
 import java.io.File
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /** Sources d'enregistrement comparées : sans traitement si possible (pas de gain automatique). */
 enum class SourceMicro(val code: Int, val libelle: String) {
     RECONNAISSANCE(MediaRecorder.AudioSource.VOICE_RECOGNITION, "VOICE_RECOGNITION"),
     BRUT(MediaRecorder.AudioSource.UNPROCESSED, "UNPROCESSED"),
-    MICRO(MediaRecorder.AudioSource.MIC, "MIC"),
+    MICRO(MediaRecorder.AudioSource.MIC, "MIC");
+
+    companion object {
+        fun depuis(libelle: String): SourceMicro = entries.firstOrNull { it.libelle == libelle } ?: RECONNAISSANCE
+    }
 }
 
 object Micros {
@@ -49,6 +57,11 @@ object Micros {
 /**
  * Le micro lu par l'application elle-même (`AudioRecord`, 16 kHz mono 16 bits), en trames de
  * 32 ms. Les trames sont datées sur l'horloge monotone, depuis [origineMs].
+ *
+ * Un fil à priorité audio lit le micro sans attendre le calcul : les trames attendent dans une
+ * file (30 s au plus) que [lire] les prenne. Sans lui, la reconnaissance et l'empreinte, en fin
+ * de morceau, retardaient la lecture jusqu'à 1,4 s, au-delà du tampon d'`AudioRecord` (0,5 s) :
+ * le son de ce moment-là était perdu.
  */
 class SourceAudioMicro(
     source: SourceMicro,
@@ -59,9 +72,38 @@ class SourceAudioMicro(
     private val enregistreur: AudioRecord
     @Volatile
     private var ferme = false
+    @Volatile
+    private var lectureFinie = false
     private var echantillonsLus = 0L
     private var debutSourceMs = 0L
+    @Volatile
     var micro: IdMicro = Micros.idMicro(peripherique)
+        private set
+
+    private val file = ArrayBlockingQueue<Trame>(CAPACITE_FILE)
+    private val lecteur: Thread
+
+    /** Trames jetées parce que la file était pleine (calcul en retard de plus de 30 s). */
+    @Volatile
+    var tramesPerdues = 0L
+        private set
+
+    // Ancrage sur l'horloge d'Android : la trame n° ancreTrame a été captée à ancreMs (horloge
+    // de la session). Sans lui, on datait depuis startRecording(), alors que la capture démarre
+    // plus tard : sur le XCover 7, tout était daté environ 1,1 s trop tôt, et la machine croyait
+    // le silence plus long qu'il n'était.
+    private val horodatage = AudioTimestamp()
+    private var ancreTrame = -1L
+    private var ancreMs = 0L
+    private var lusALAncre = 0L
+    private var finPrecedenteMs = Long.MIN_VALUE
+
+    /** Retard de lecture : heure de lecture moins heure de capture, une fois ancré. */
+    val retardLecture = MesureRetard()
+
+    /** Retard de la capture sur startRecording(), mesuré au premier ancrage (pour le journal). */
+    @Volatile
+    var retardCaptureMs: Long? = null
         private set
 
     init {
@@ -71,6 +113,24 @@ class SourceAudioMicro(
         peripherique?.let { enregistreur.preferredDevice = it }
         enregistreur.startRecording()
         debutSourceMs = SystemClock.elapsedRealtime() - origineMs
+        lecteur = Thread({ lireEnContinu() }, "micro-lecture").apply { start() }
+    }
+
+    private fun lireEnContinu() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        try {
+            while (!ferme) {
+                val trame = lireTrame() ?: break
+                if (!file.offer(trame)) {
+                    // Calcul en retard de 30 s : on jette la plus ancienne plutôt que de bloquer la lecture.
+                    file.poll()
+                    tramesPerdues++
+                    file.offer(trame)
+                }
+            }
+        } finally {
+            lectureFinie = true
+        }
     }
 
     @SuppressLint("MissingPermission") // la permission est demandée par l'écran avant
@@ -85,8 +145,16 @@ class SourceAudioMicro(
 
     val sessionAudio: Int get() = enregistreur.audioSessionId
 
+    /** Prochaine trame de la file ; null quand le micro est fermé ou rendu. */
     override fun lire(): Trame? {
-        if (ferme) return null
+        while (!ferme) {
+            file.poll(200, TimeUnit.MILLISECONDS)?.let { return it }
+            if (lectureFinie) return file.poll()
+        }
+        return null
+    }
+
+    private fun lireTrame(): Trame? {
         val tampon = ShortArray(tailleTrame)
         var lus = 0
         while (lus < tailleTrame && !ferme) {
@@ -95,11 +163,26 @@ class SourceAudioMicro(
             lus += n
         }
         if (lus == 0) return null
-        // Datée par le nombre d'échantillons lus depuis l'ouverture du micro, sur l'horloge de la
-        // session (origineMs) : pas de dérive due à la latence de lecture.
-        val debut = debutSourceMs + echantillonsLus * 1000 / FREQUENCE_HZ
+        // Tant que l'ancre manque (début de capture), on la redemande à chaque trame.
+        if (ancreTrame < 0 || echantillonsLus - lusALAncre >= FREQUENCE_HZ * 2) ancrer()
+        // Datée par sa position dans le flux, rapportée à l'ancre : ni la latence de lecture ni la
+        // dérive entre l'horloge audio et celle du système (réancrée toutes les 2 s) ne s'y ajoutent.
+        val calcule = if (ancreTrame >= 0) ancreMs + (echantillonsLus - ancreTrame) * 1000 / FREQUENCE_HZ
+        else debutSourceMs + echantillonsLus * 1000 / FREQUENCE_HZ
+        val debut = maxOf(calcule, finPrecedenteMs) // jamais en arrière après un réancrage
         echantillonsLus += lus
-        return Trame(debut, if (lus == tailleTrame) tampon else tampon.copyOf(lus), micro)
+        val trame = Trame(debut, if (lus == tailleTrame) tampon else tampon.copyOf(lus), micro)
+        finPrecedenteMs = trame.finMs
+        if (ancreTrame >= 0) retardLecture.noter(SystemClock.elapsedRealtime() - origineMs - trame.finMs)
+        return trame
+    }
+
+    private fun ancrer() {
+        lusALAncre = echantillonsLus
+        if (enregistreur.getTimestamp(horodatage, AudioTimestamp.TIMEBASE_BOOTTIME) != AudioRecord.SUCCESS) return
+        ancreTrame = horodatage.framePosition
+        ancreMs = horodatage.nanoTime / 1_000_000 - origineMs
+        if (retardCaptureMs == null) retardCaptureMs = ancreMs - ancreTrame * 1000 / FREQUENCE_HZ - debutSourceMs
     }
 
     override fun close() {
@@ -109,7 +192,39 @@ class SourceAudioMicro(
         } catch (_: IllegalStateException) {
             // déjà arrêté
         }
+        // read() rend la main après stop() : on attend le fil de lecture avant de libérer le micro.
+        if (Thread.currentThread() !== lecteur) lecteur.join(500)
         enregistreur.release()
+        file.clear()
+    }
+
+    companion object {
+        /** 30 s de trames de 32 ms. */
+        const val CAPACITE_FILE = 940
+    }
+}
+
+/**
+ * Retards en millisecondes, notés par un fil et lus par un autre : médiane des 128 derniers
+ * (environ 4 s de trames) et maximum depuis la lecture précédente.
+ */
+class MesureRetard {
+    private val derniers = LongArray(128)
+    private var n = 0L
+    private var maxDepuis = Long.MIN_VALUE
+
+    @Synchronized
+    fun noter(ms: Long) {
+        derniers[(n++ % derniers.size).toInt()] = ms
+        if (ms > maxDepuis) maxDepuis = ms
+    }
+
+    /** Médiane récente et maximum depuis l'appel précédent (remis à zéro), ou null avant 128 mesures. */
+    @Synchronized
+    fun relever(): Pair<Long, Long>? {
+        if (n < derniers.size) return null
+        val mediane = derniers.copyOf().also { it.sort() }[derniers.size / 2]
+        return (mediane to maxDepuis).also { maxDepuis = Long.MIN_VALUE }
     }
 }
 
@@ -123,6 +238,7 @@ class Dossiers(context: Context) {
     val resultats = File(racine, "resultats").apply { mkdirs() }
     val journaux = File(racine, "journaux").apply { mkdirs() }
     val empreintes = File(racine, "empreintes").apply { mkdirs() }
+    val proches = File(racine, "proches").apply { mkdirs() }
 
     fun seance(nom: String) = File(enregistrements, nom).apply { mkdirs() }
 }

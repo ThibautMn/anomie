@@ -7,7 +7,7 @@ plugins {
 dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
-    implementation(libs.okhttp)
+    api(libs.okhttp) // ClientMammouth accepte un OkHttpClient : il fait partie de son API
 
     testImplementation(kotlin("test"))
     testImplementation(platform(libs.junit.bom))

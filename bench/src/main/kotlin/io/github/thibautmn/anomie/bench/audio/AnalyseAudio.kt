@@ -4,6 +4,7 @@ import io.github.thibautmn.anomie.bench.Statistiques
 import io.github.thibautmn.anomie.bench.Statistiques.ms
 import io.github.thibautmn.anomie.bench.Statistiques.part
 import io.github.thibautmn.anomie.core.audio.ChaineAudio
+import io.github.thibautmn.anomie.core.audio.GainNumerique
 import io.github.thibautmn.anomie.core.audio.FREQUENCE_HZ
 import io.github.thibautmn.anomie.core.audio.IdMicro
 import io.github.thibautmn.anomie.core.audio.MorceauAudio
@@ -42,11 +43,8 @@ class Enregistrement(val element: ElementProtocole, val echantillons: ShortArray
     fun amplifie(gainDb: Double) = Enregistrement(element, amplifier(echantillons, gainDb), etiquettes)
 
     companion object {
-        /** Gain numérique fixe, écrêté : ce que ferait un gain appliqué au micro avant la chaîne. */
-        fun amplifier(e: ShortArray, gainDb: Double): ShortArray {
-            val g = Math.pow(10.0, gainDb / 20)
-            return ShortArray(e.size) { (e[it] * g).toInt().coerceIn(-32768, 32767).toShort() }
-        }
+        /** Gain numérique fixe, écrêté : celui que la chaîne de l'application applique au micro. */
+        fun amplifier(e: ShortArray, gainDb: Double): ShortArray = GainNumerique.appliquer(e, gainDb)
 
         fun charger(dossier: File, protocole: List<ElementProtocole>): List<Enregistrement> = protocole.mapNotNull { e ->
             val wav = File(dossier, "${e.id}.wav")
@@ -79,7 +77,9 @@ class AnalyseAudio(
         val evenements = mutableListOf<Evenement>()
         val t0 = System.nanoTime()
         DetecteurSilero(fichierSilero, silero).use { detecteur ->
-            val chaine = ChaineAudio(detecteur, chrono, empreinte, TriVoix(reglages.voix, references), reglages.chaine)
+            // Les enregistrements ont déjà reçu leur gain (Enregistrement.amplifie) : pas de second gain ici.
+            val sansGain = reglages.chaine.copy(gainDbParMicro = emptyMap(), gainDbParDefaut = 0.0)
+            val chaine = ChaineAudio(detecteur, chrono, empreinte, TriVoix(reglages.voix, references), sansGain)
             val source = SourceWav(echantillons + silenceFinal, IdMicro.TELEPHONE)
             while (true) {
                 val trame = source.lire() ?: break

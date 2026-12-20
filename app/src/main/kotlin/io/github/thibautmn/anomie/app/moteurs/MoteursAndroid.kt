@@ -26,6 +26,7 @@ import io.github.thibautmn.anomie.core.audio.ResultatStt
 import io.github.thibautmn.anomie.core.audio.SpeechToText
 import io.github.thibautmn.anomie.core.audio.Trame
 import io.github.thibautmn.anomie.core.audio.TransitionParole
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -49,6 +50,8 @@ private fun ms(echantillons: Long): Long = echantillons * 1000 / FREQUENCE_HZ
 
 private fun flottants(t: Trame) = FloatArray(t.echantillons.size) { t.echantillons[it] / 32768f }
 
+/** Réglages de Silero : seuil de parole, silence qui clôt un morceau, durées minimale et maximale d'un morceau. */
+@Serializable
 data class ReglagesSilero(val seuil: Float = 0.5f, val silenceMinS: Float = 0.5f, val paroleMinS: Float = 0.25f, val paroleMaxS: Float = 15f)
 
 class DetecteurSilero(modele: File, reglages: ReglagesSilero = ReglagesSilero()) : DetecteurParole, AutoCloseable {
@@ -148,14 +151,22 @@ class SttVosk(dossierModele: File) : SttBase(), AutoCloseable {
     private val reconnaisseur = Recognizer(modele, FREQUENCE_HZ.toFloat()).apply { setWords(true) }
     private val mots = mutableListOf<MotReconnu>()
 
+    // Vosk date les mots depuis la création du reconnaisseur : reset() ne remet pas son compteur
+    // à zéro. On retire donc l'audio déjà donné avant ce morceau (sinon les heures des mots
+    // dérivent, de 37 s après un quart d'heure dans le journal du 2026-12-20).
+    private var echantillonsDonnes = 0L
+    private var dejaDonneMs = 0L
+
     override fun debutMorceau(tMs: Long) {
         super.debutMorceau(tMs)
         reconnaisseur.reset()
         mots.clear()
+        dejaDonneMs = echantillonsDonnes * 1000 / FREQUENCE_HZ
     }
 
     override fun accepter(trame: Trame): List<ResultatStt.Partiel> {
         dater(trame)
+        echantillonsDonnes += trame.echantillons.size
         return if (reconnaisseur.acceptWaveForm(trame.echantillons, trame.echantillons.size)) {
             mots += lireMots(reconnaisseur.result)
             emptyList()
@@ -176,7 +187,7 @@ class SttVosk(dossierModele: File) : SttBase(), AutoCloseable {
     }
 
     private fun lireMots(resultat: String): List<MotReconnu> {
-        val origine = origineMs ?: 0
+        val origine = (origineMs ?: 0) - dejaDonneMs
         val liste = json.parseToJsonElement(resultat).jsonObject["result"] as? JsonArray ?: return emptyList()
         return liste.map { it as JsonObject }.map { m ->
             fun d(nom: String) = (m[nom] as? JsonPrimitive)?.doubleOrNull ?: 0.0
