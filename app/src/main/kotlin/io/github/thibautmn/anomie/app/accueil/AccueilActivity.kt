@@ -29,14 +29,17 @@ import io.github.thibautmn.anomie.app.securite.ConfigTelephone
  * Pour elle : fond noir, le mot en très gros avec la photo d'un proche, et trois très gros
  * boutons en bas à gauche (Oui, Non / autre, Stop). Aucun texte indispensable : la voix suffit.
  *
- * Pour le développeur : 5 appuis dans le coin en haut à droite, puis le code, ouvrent l'atelier
+ * En haut à droite, pour les proches et le développeur : Pause / Écouter, qui arrête l'écoute
+ * ou la reprend.
+ *
+ * Pour le développeur : 5 appuis dans le coin en haut à gauche, puis le code, ouvrent l'atelier
  * (état de l'écoute, autres applications, paramètres d'Android, labo).
  */
 class AccueilActivity : ComponentActivity() {
 
     private var permissionsDemandees = false
     private val demandePermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) ServiceEcoute.demarrer(this)
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) ServiceEcoute.demarrerSaufArretVoulu(this)
     }
     private var mode by mutableStateOf(Mode.ACCUEIL)
 
@@ -77,11 +80,12 @@ class AccueilActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            // Visible : le service peut ouvrir le micro (ou le rouvrir s'il était muet).
+            // Visible : le service peut ouvrir le micro (ou le rouvrir s'il était muet), sauf
+            // si l'écoute a été arrêtée exprès (bouton Pause).
             // « relancer » : envoyé par ./gradlew :app:configurerTelephone, pour importer la configuration.
             val relancer = intent?.getBooleanExtra(EXTRA_RELANCER, false) == true
             intent?.removeExtra(EXTRA_RELANCER)
-            ServiceEcoute.demarrer(this, relancer = relancer)
+            if (relancer) ServiceEcoute.demarrer(this, relancer = true) else ServiceEcoute.demarrerSaufArretVoulu(this)
         } else if (!permissionsDemandees) {
             permissionsDemandees = true
             val demandees = buildList {

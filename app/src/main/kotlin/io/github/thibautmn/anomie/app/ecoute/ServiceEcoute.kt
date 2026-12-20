@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.LifecycleService
@@ -317,8 +318,8 @@ class ServiceEcoute : LifecycleService() {
         }
     }
 
-    private fun arreterEcoute() {
-        orchestrateur?.noter { t -> Evenement.Appli(t, "arret") }
+    private fun arreterEcoute(raison: String = "") {
+        orchestrateur?.noter { t -> Evenement.Appli(t, "arret", raison) }
         boucle?.arreter()
         boucle = null
         // Laisse l'orchestrateur écrire ses dernières lignes.
@@ -343,7 +344,7 @@ class ServiceEcoute : LifecycleService() {
     }
 
     private fun arreter() {
-        arreterEcoute()
+        arreterEcoute("demande")
         _etat.update { it.copy(actif = false, pret = false) }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -390,7 +391,9 @@ class ServiceEcoute : LifecycleService() {
             instance?.orchestrateur?.bouton(b)
         }
 
+        /** Démarre l'écoute, ou la relance ; efface un arrêt demandé. */
         fun demarrer(context: Context, essai: String? = null, pauseMs: Long? = null, relancer: Boolean = false) {
+            noterArretVoulu(context, false)
             val i = Intent(context, ServiceEcoute::class.java)
             essai?.let { i.putExtra(EXTRA_ESSAI, it) }
             pauseMs?.let { i.putExtra(EXTRA_PAUSE_MS, it) }
@@ -398,8 +401,38 @@ class ServiceEcoute : LifecycleService() {
             context.startForegroundService(i)
         }
 
-        fun arreter(context: Context) {
+        /** L'écran d'accueil visible : démarre l'écoute, sauf si on l'a arrêtée exprès. */
+        fun demarrerSaufArretVoulu(context: Context) {
+            if (!arretVoulu(context)) demarrer(context)
+        }
+
+        /**
+         * [voulu] : arrêt demandé (bouton Pause, atelier, labo). L'écran d'accueil ne relance
+         * plus l'écoute, jusqu'à « Écouter » ou au prochain démarrage du téléphone : une pause
+         * oubliée ne la laisse pas sans écoute. Sinon (labo), l'écoute reprend au retour à l'accueil.
+         */
+        fun arreter(context: Context, voulu: Boolean) {
+            if (voulu) noterArretVoulu(context, true)
             context.startService(Intent(context, ServiceEcoute::class.java).setAction(ACTION_ARRETER))
+        }
+
+        private const val PREFERENCES = "ecoute"
+        private const val CLE_ARRET_VOULU = "arret_voulu_au_demarrage"
+        private const val AUCUN = Int.MIN_VALUE
+
+        /** Numéro du démarrage du téléphone (-1 si Android ne le donne pas). */
+        private fun numeroDemarrage(context: Context): Int =
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+
+        fun arretVoulu(context: Context): Boolean {
+            val note = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getInt(CLE_ARRET_VOULU, AUCUN)
+            return note != AUCUN && note == numeroDemarrage(context)
+        }
+
+        private fun noterArretVoulu(context: Context, oui: Boolean) {
+            val p = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            if (oui) p.putInt(CLE_ARRET_VOULU, numeroDemarrage(context)) else p.remove(CLE_ARRET_VOULU)
+            p.apply()
         }
     }
 

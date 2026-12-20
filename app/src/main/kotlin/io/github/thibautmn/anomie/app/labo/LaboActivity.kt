@@ -98,7 +98,7 @@ class LaboActivity : ComponentActivity() {
         demanderPermissions()
         val tacheDemandee = intent?.getStringExtra("tache")
         if (tacheDemandee !in setOf("ecoute", "essai", "afficher", "jouer") && ServiceEcoute.etat.value.actif) {
-            ServiceEcoute.arreter(this)
+            ServiceEcoute.arreter(this, voulu = false)
             log("Écoute suspendue pendant le labo (elle reprend au retour à l'écran d'accueil)")
         }
         setContent {
@@ -134,7 +134,7 @@ class LaboActivity : ComponentActivity() {
             "telecharger-fr" -> lancer("téléchargement du français") { ReconnaissanceAndroid(this, dossiers, log).telechargerFrancais() }
             "empreinte" -> empreinte(dossier)
             "ecoute" -> ServiceEcoute.demarrer(this, relancer = true)
-            "ecoute-arret" -> ServiceEcoute.arreter(this)
+            "ecoute-arret" -> ServiceEcoute.arreter(this, voulu = true)
             "jouer" -> {
                 // Essai du vrai micro sans parler : un WAV joué sur le haut-parleur pendant l'écoute.
                 val f = dossier ?: error("--es dossier <fichier WAV> manquant")
@@ -323,7 +323,7 @@ class LaboActivity : ComponentActivity() {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Moteur et réglages : files/appli.json et files/reglages.json", color = Color.Gray, fontSize = 12.sp)
             if (etat.actif) {
-                Button(onClick = { ServiceEcoute.arreter(this@LaboActivity) }) { Text("Arrêter l'écoute", fontSize = 20.sp) }
+                Button(onClick = { ServiceEcoute.arreter(this@LaboActivity, voulu = true) }) { Text("Arrêter l'écoute", fontSize = 20.sp) }
             } else {
                 Button(onClick = { ServiceEcoute.demarrer(this@LaboActivity, relancer = true) }) { Text("Démarrer l'écoute", fontSize = 20.sp) }
             }

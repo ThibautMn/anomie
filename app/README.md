@@ -71,8 +71,14 @@ D=/sdcard/Android/data/$P/files
   - Un « oui » ou un « non » prononcé vaut un appui ; dire le mot proposé le valide.
   - Sans assez de contexte (3 mots pleins dans sa phrase et la conversation récente),
     l'application ne propose rien : « j'ai allumé le truc », dit seul, ne déclenche pas d'indice.
-- Un petit point en haut à gauche : vert, l'écoute tourne ; rouge, problème (voir l'atelier).
-- **Atelier** (développeur) : 5 appuis en 3 s dans le coin en haut à droite, puis le code.
+- Un petit point en haut à gauche : vert, l'écoute tourne ; rouge, elle est arrêtée ou en panne
+  (voir l'atelier).
+- **Pause / Écouter**, en haut à droite (pour les proches et le développeur) : arrête l'écoute, ou
+  la reprend. L'arrêt tient jusqu'à « Écouter » ou au prochain démarrage du téléphone ; rallumer
+  l'écran ne la relance pas. « Écouter » relance aussi une écoute en panne. Les boutons d'arrêt de
+  l'atelier, du labo et la tâche `ecoute-arret` font de même ; `--ez relancer true` la reprend.
+- **Atelier** (développeur) : 5 appuis en 3 s dans le coin en haut à gauche (sur le point), puis
+  le code.
   État de l'écoute, dernier délai blocage → indice, relance, labo, autres applications,
   paramètres d'Android (écran d'accueil, « afficher par-dessus », batterie). Il se referme seul
   au bout de 5 minutes.

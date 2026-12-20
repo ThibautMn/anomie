@@ -70,7 +70,7 @@ fun Atelier(fermer: () -> Unit) {
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { ServiceEcoute.demarrer(context, relancer = true) }) { Text("Relancer l'écoute") }
-            OutlinedButton(onClick = { ServiceEcoute.arreter(context) }) { Text("Arrêter l'écoute") }
+            OutlinedButton(onClick = { ServiceEcoute.arreter(context, voulu = true) }) { Text("Arrêter l'écoute") }
             Button(onClick = { context.startActivity(Intent(context, LaboActivity::class.java)) }) { Text("Labo") }
             Button(onClick = { applications = !applications }) { Text("Applications") }
             OutlinedButton(onClick = { ouvrir(context, Intent(Settings.ACTION_SETTINGS)) }) { Text("Paramètres Android") }

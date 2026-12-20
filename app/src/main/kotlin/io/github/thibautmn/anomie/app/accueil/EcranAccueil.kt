@@ -2,6 +2,7 @@ package io.github.thibautmn.anomie.app.accueil
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
@@ -37,7 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -47,6 +52,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +68,8 @@ private val JAUNE = Color(0xFFFFEB3B)
 private val VERT = Color(0xFF2E7D32)
 private val ROUGE = Color(0xFFC62828)
 private val ORANGE = Color(0xFFE65100)
+private val BLEU = Color(0xFF1565C0)
+private val GRIS_BLEU = Color(0xFF455A64)
 
 @Composable
 fun Racine(
@@ -96,6 +104,11 @@ private fun Accueil(garderAllume: (Boolean) -> Unit, ouvrirPorte: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
         Column(Modifier.fillMaxSize()) {
+            // En haut à droite, loin de sa main gauche : arrêter l'écoute, ou la reprendre.
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, end = 12.dp), horizontalArrangement = Arrangement.End) {
+                BoutonEcoute(etat.actif)
+            }
+
             // Le mot, avec la photo d'un proche, au-dessus des boutons (jamais dessous).
             val mot = affichage.mot
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -135,8 +148,8 @@ private fun Accueil(garderAllume: (Boolean) -> Unit, ouvrirPorte: () -> Unit) {
         }
         Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(14.dp).clip(CircleShape).background(couleur.copy(alpha = 0.6f)))
 
-        // La porte de l'atelier : 5 appuis en 3 s dans le coin en haut à droite.
-        CoinSecret(Modifier.align(Alignment.TopEnd), ouvrirPorte)
+        // La porte de l'atelier : 5 appuis en 3 s dans le coin en haut à gauche (sur le témoin).
+        CoinSecret(Modifier.align(Alignment.TopStart), ouvrirPorte)
     }
 }
 
@@ -168,8 +181,55 @@ private fun MotEnGrand(mot: String, tailleMaxSp: Int) {
     }
 }
 
+/**
+ * Pause quand l'écoute tourne, Écouter sinon (arrêtée exprès, ou en panne : il la relance).
+ * L'arrêt tient jusqu'à « Écouter » ou au prochain démarrage du téléphone.
+ */
 @Composable
-private fun GrosBouton(texte: String, couleur: Color, action: () -> Unit) {
+private fun BoutonEcoute(actif: Boolean) {
+    val context = LocalContext.current
+    GrosBouton(
+        texte = if (actif) "Pause" else "Écouter",
+        couleur = if (actif) GRIS_BLEU else BLEU,
+        modifier = Modifier.height(84.dp),
+        tailleTexte = 30.sp,
+        icone = { IconeEcoute(pause = actif) },
+    ) {
+        if (actif) ServiceEcoute.arreter(context, voulu = true) else ServiceEcoute.demarrer(context, relancer = true)
+    }
+}
+
+/** Dessinée, pour ne dépendre d'aucune police : deux barres (pause) ou un triangle (lecture). */
+@Composable
+private fun IconeEcoute(pause: Boolean) {
+    Canvas(Modifier.size(30.dp)) {
+        if (pause) {
+            val barre = size.width * 0.3f
+            drawRect(Color.White, topLeft = Offset(size.width * 0.12f, 0f), size = Size(barre, size.height))
+            drawRect(Color.White, topLeft = Offset(size.width * 0.88f - barre, 0f), size = Size(barre, size.height))
+        } else {
+            drawPath(
+                Path().apply {
+                    moveTo(size.width * 0.12f, 0f)
+                    lineTo(size.width, size.height / 2)
+                    lineTo(size.width * 0.12f, size.height)
+                    close()
+                },
+                Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GrosBouton(
+    texte: String,
+    couleur: Color,
+    modifier: Modifier = Modifier.fillMaxWidth().height(112.dp),
+    tailleTexte: TextUnit = 40.sp,
+    icone: (@Composable () -> Unit)? = null,
+    action: () -> Unit,
+) {
     // Réponse immédiate à chaque appui, qu'il serve ou non : vibration, bouton éclairci,
     // bordé de blanc et légèrement enfoncé tant que le doigt est dessus.
     val interactions = remember { MutableInteractionSource() }
@@ -177,7 +237,7 @@ private fun GrosBouton(texte: String, couleur: Color, action: () -> Unit) {
     val context = LocalContext.current
     val forme = RoundedCornerShape(28.dp)
     Box(
-        Modifier.fillMaxWidth().height(112.dp)
+        modifier
             .graphicsLayer {
                 val echelle = if (appuye) 0.95f else 1f
                 scaleX = echelle
@@ -192,7 +252,13 @@ private fun GrosBouton(texte: String, couleur: Color, action: () -> Unit) {
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(texte, color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 24.dp))
+        Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icone != null) {
+                icone()
+                Spacer(Modifier.width(14.dp))
+            }
+            Text(texte, color = Color.White, fontSize = tailleTexte, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
